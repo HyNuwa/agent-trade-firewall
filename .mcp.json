@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "coingecko": {
+      "command": "npx",
+      "args": ["-y", "@coingecko/coingecko-mcp"],
+      "env": {
+        "COINGECKO_PRO_API_KEY": "${API_COINGECKO}",
+        "COINGECKO_ENVIRONMENT": "pro"
+      }
+    },
+    "coingecko-docs": {
+      "type": "http",
+      "url": "https://docs.coingecko.com/mcp"
+    }
+  }
+}
