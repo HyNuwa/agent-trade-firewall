@@ -2,7 +2,7 @@
 
 Agent Trade Firewall is a planned pre-signing policy gate for AI agents that propose Solana swaps. The agent proposes a trade; deterministic rules evaluate the quote, token, route, and transaction against an operator-approved policy. The decision explains whether the candidate may proceed, must stop, or needs human review.
 
-> **Current status: offline policy approval and identity evaluation.** The test suite reviews and approves synthetic policies and exercises one required identity rule (`R-IDENTITY`). It does not fetch live data, replay recorded responses, sign or submit transactions, or write proposals. No verdict here authorizes signing a real transaction.
+> **Current status: offline policy approval, identity and price evaluation.** The test suite reviews and approves synthetic policies and exercises `R-IDENTITY` and `R-PRICE`. It does not fetch live data, replay recorded responses, sign or submit transactions, or write proposals. No verdict here authorizes signing a real transaction.
 
 ## What the firewall is designed to do
 
@@ -47,9 +47,13 @@ npm run typecheck
 
 The tests bind a synthetic snapshot to `evaluate(tradeIntent, approvedPolicy)`. The fixture Trade Intent names the intended output by CoinGecko ID; its candidate Mint is supplied independently. A matching Mint returns `allow` for this check alone, a known mismatch returns `block`, and unavailable identity returns `escalate`. Decisions cite the synthetic candidate observation and the CoinGecko endpoint and field modeled by the synthetic identity observation.
 
+An approved synthetic policy can add a required price check (`R-PRICE`). The rule compares a synthetic quote and a synthetic CoinGecko `/simple/price` USD observation normalized to the same mints, swap direction and atomic input amount. It cites both supplied observations and the approved maximum in basis points; at the maximum it passes, above it blocks, and stale, missing or incompatible evidence is unknown.
+
+**O-02 test-only stand-in:** prices are supplied as positive integer micro-USD per output token. Deviation is the absolute quote/reference difference divided by the CoinGecko reference, multiplied by 10,000 for basis points, with no fee adjustment or rounding before the comparison. The rule checks both the quote observation time and the reference's modeled provider update time against the approved fixture freshness limit. This does not settle the live fee basis, directional formula, source selection or freshness limits.
+
 The approval tests use a stand-in compiler to turn operator instructions into a structured draft. The same validator accepts manually supplied drafts and rejects unsupported fields or rules, missing values, and invalid thresholds. The operator reviews an immutable draft and explicitly approves that exact revision; a rejected, invalid, or unapproved edit does not replace the active policy. Offline evaluation loads the active revision for each decision and does not call a compiler.
 
-The in-memory lifecycle, schema, wallet and asset identifiers, fixed clock, and 60-second freshness limit are **test-only**, not production defaults or public API commitments. There is no live compiler, persistent policy store, or operator authentication integration. The identity-only fixture policy grants no signing or proposal permissions. The [open decisions](.scratch/agent-trade-firewall/spec.md#open-decisions) remain open.
+The in-memory lifecycle, schema, wallet and asset identifiers, fixed clock, and 60-second freshness limit are **test-only**, not production defaults or public API commitments. There is no live compiler, persistent policy store, or operator authentication integration. Fixture policies grant no signing or proposal permissions. The [open decisions](.scratch/agent-trade-firewall/spec.md#open-decisions) remain open.
 
 ## Scope
 

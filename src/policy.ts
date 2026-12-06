@@ -1,13 +1,12 @@
+type RequiredRule = Readonly<{ required: true; onFailure: "block"; maxEvidenceAgeMs: number }>;
+type IdentityRule = RequiredRule & Readonly<{ id: "R-IDENTITY" }>;
+export type PriceRule = RequiredRule & Readonly<{ id: "R-PRICE"; maxDeviationBps: number }>;
+
 export type DraftPolicy = Readonly<{
   schemaVersion: 1;
   revision: string;
   scope: Readonly<{ mode: "synthetic"; network: "solana"; walletRef: string }>;
-  rules: readonly [Readonly<{
-    id: "R-IDENTITY";
-    required: true;
-    onFailure: "block";
-    maxEvidenceAgeMs: number;
-  }>];
+  rules: readonly [IdentityRule, PriceRule?];
 }>;
 
 declare const approval: unique symbol;
@@ -49,6 +48,35 @@ function requireText(value: unknown, path: string): string {
   return value;
 }
 
+function requireNonNegativeInteger(value: unknown, path: string, unit: string): number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
+    return invalid(path, `expected a non-negative safe integer in ${unit}`);
+  }
+  return value;
+}
+
+function validateRule(rules: unknown[], index: 0, expectedId: "R-IDENTITY"): IdentityRule;
+function validateRule(rules: unknown[], index: 1, expectedId: "R-PRICE"): PriceRule;
+function validateRule(rules: unknown[], index: number, expectedId: "R-IDENTITY" | "R-PRICE") {
+  const path = `$.rules[${index}]`;
+  const entry = Object.getOwnPropertyDescriptor(rules, String(index));
+  if (!entry?.enumerable || !("value" in entry)) invalid(path, `expected an explicit ${expectedId} rule`);
+  const common = ["id", "required", "onFailure", "maxEvidenceAgeMs"] as const;
+  const rule = expectedId === "R-PRICE"
+    ? fields(entry.value, path, [...common, "maxDeviationBps"])
+    : fields(entry.value, path, common);
+  if (rule.id !== expectedId) invalid(`${path}.id`, `expected "${expectedId}"`);
+  if (rule.required !== true) invalid(`${path}.required`, "expected true");
+  if (rule.onFailure !== "block") invalid(`${path}.onFailure`, 'expected "block"');
+  const maxEvidenceAgeMs = requireNonNegativeInteger(rule.maxEvidenceAgeMs, `${path}.maxEvidenceAgeMs`, "milliseconds");
+  const base = { id: expectedId, required: true, onFailure: "block", maxEvidenceAgeMs } as const;
+  if ("maxDeviationBps" in rule) {
+    const maxDeviationBps = requireNonNegativeInteger(rule.maxDeviationBps, `${path}.maxDeviationBps`, "basis points");
+    return Object.freeze({ ...base, maxDeviationBps });
+  }
+  return Object.freeze(base);
+}
+
 export function validateDraftPolicy(input: unknown): DraftPolicy {
   const { schemaVersion, revision, scope, rules } = fields(
     input, "$", ["schemaVersion", "revision", "scope", "rules"],
@@ -61,30 +89,18 @@ export function validateDraftPolicy(input: unknown): DraftPolicy {
   if (network !== "solana") invalid("$.scope.network", 'expected "solana"');
   const wallet = requireText(walletRef, "$.scope.walletRef");
 
-  if (!Array.isArray(rules) || rules.length !== 1 || Reflect.ownKeys(rules).length !== 2) {
-    return invalid("$.rules", "expected exactly one R-IDENTITY rule and no other entries");
+  if (!Array.isArray(rules) || (rules.length !== 1 && rules.length !== 2) ||
+    Reflect.ownKeys(rules).length !== rules.length + 1) {
+    return invalid("$.rules", "expected exactly one R-IDENTITY rule, optionally followed by one R-PRICE rule");
   }
-  const entry = Object.getOwnPropertyDescriptor(rules, "0");
-  if (!entry?.enumerable || !("value" in entry)) {
-    return invalid("$.rules[0]", "expected an explicit R-IDENTITY rule");
-  }
-  const { id, required, onFailure, maxEvidenceAgeMs } = fields(
-    entry.value, "$.rules[0]", ["id", "required", "onFailure", "maxEvidenceAgeMs"],
-  );
-  if (id !== "R-IDENTITY") invalid("$.rules[0].id", 'only "R-IDENTITY" is supported in the offline slice');
-  if (required !== true) invalid("$.rules[0].required", "expected true");
-  if (onFailure !== "block") invalid("$.rules[0].onFailure", 'expected "block"');
-  if (typeof maxEvidenceAgeMs !== "number" || !Number.isSafeInteger(maxEvidenceAgeMs) || maxEvidenceAgeMs < 0) {
-    return invalid("$.rules[0].maxEvidenceAgeMs", "expected a non-negative safe integer in milliseconds");
-  }
+  const identity = validateRule(rules, 0, "R-IDENTITY");
+  const price = rules.length === 2 ? validateRule(rules, 1, "R-PRICE") : undefined;
 
   return Object.freeze({
     schemaVersion: 1,
     revision: policyRevision,
     scope: Object.freeze({ mode: "synthetic", network: "solana", walletRef: wallet }),
-    rules: Object.freeze([Object.freeze({
-      id: "R-IDENTITY", required: true, onFailure: "block", maxEvidenceAgeMs,
-    })] as const),
+    rules: price ? Object.freeze([identity, price] as const) : Object.freeze([identity] as const),
   });
 }
 
