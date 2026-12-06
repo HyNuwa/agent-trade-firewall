@@ -1,0 +1,536 @@
+{
+  "schemaVersion": 1,
+  "mode": "offline-replay",
+  "policy": {
+    "schemaVersion": 1,
+    "revision": "replay-policy-v1",
+    "scope": {
+      "mode": "synthetic",
+      "network": "solana",
+      "walletRef": "replay-wallet"
+    },
+    "rules": [
+      {
+        "id": "R-IDENTITY",
+        "required": true,
+        "onFailure": "block",
+        "maxEvidenceAgeMs": 60000
+      },
+      {
+        "id": "R-PRICE",
+        "required": true,
+        "onFailure": "block",
+        "maxEvidenceAgeMs": 60000,
+        "maxDeviationBps": 50
+      },
+      {
+        "id": "R-HONEYPOT",
+        "required": true,
+        "onFailure": "block",
+        "maxEvidenceAgeMs": 60000
+      },
+      {
+        "id": "R-TRADE-CAP",
+        "required": true,
+        "onFailure": "block",
+        "maxEvidenceAgeMs": 60000,
+        "maxSpendMicroUsd": 30000000
+      },
+      {
+        "id": "R-PROGRAMS",
+        "required": true,
+        "onFailure": "block",
+        "maxEvidenceAgeMs": 60000,
+        "allowedProgramIds": [
+          "11111111111111111111111111111111",
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        ]
+      }
+    ]
+  },
+  "scenarios": [
+    {
+      "id": "allow-healthy-swap",
+      "description": "All required rules pass with fresh recorded observations.",
+      "intent": {
+        "network": "solana",
+        "walletRef": "replay-wallet",
+        "inputMint": "replay-input-usdc",
+        "amount": {
+          "value": "25000000",
+          "unit": "atomic"
+        },
+        "outputAsset": {
+          "coinGeckoId": "fixture-healthy-token"
+        }
+      },
+      "snapshot": {
+        "evaluatedAt": "2026-12-06T00:00:10.000Z",
+        "candidate": {
+          "subject": {
+            "network": "solana",
+            "candidateRef": "replay-candidate-allow"
+          },
+          "source": {
+            "provider": "fixture",
+            "locator": "fixtures/replay.json#allow-healthy-swap/candidate"
+          },
+          "timestamp": {
+            "value": "2026-12-06T00:00:05.000Z",
+            "meaning": "candidate-observed-at"
+          },
+          "provenance": "synthetic",
+          "value": "fixture-healthy-mint",
+          "unit": "solana-mint"
+        },
+        "identity": {
+          "subject": {
+            "network": "solana",
+            "coinGeckoId": "fixture-healthy-token"
+          },
+          "source": {
+            "provider": "CoinGecko",
+            "locator": "/coins/fixture-healthy-token",
+            "field": "platforms.solana"
+          },
+          "timestamp": {
+            "value": "2026-12-06T00:00:00.000Z",
+            "meaning": "fixture-retrieved-at"
+          },
+          "provenance": "synthetic",
+          "status": "observed",
+          "value": "fixture-healthy-mint",
+          "unit": "solana-mint"
+        },
+        "quote": {
+          "subject": {
+            "network": "solana",
+            "candidateRef": "replay-candidate-allow",
+            "inputMint": "replay-input-usdc",
+            "outputMint": "fixture-healthy-mint",
+            "inputAmountAtomic": "25000000"
+          },
+          "source": {
+            "provider": "fixture",
+            "locator": "fixtures/replay.json#allow-healthy-swap/quote"
+          },
+          "timestamp": {
+            "value": "2026-12-06T00:00:05.000Z",
+            "meaning": "quote-observed-at"
+          },
+          "provenance": "synthetic",
+          "status": "observed",
+          "value": "1002500",
+          "unit": "micro-usd-per-output-token"
+        },
+        "referencePrice": {
+          "subject": {
+            "network": "solana",
+            "coinGeckoId": "fixture-healthy-token",
+            "inputMint": "replay-input-usdc",
+            "outputMint": "fixture-healthy-mint",
+            "inputAmountAtomic": "25000000"
+          },
+          "source": {
+            "provider": "CoinGecko",
+            "locator": "/simple/price",
+            "field": "fixture-healthy-token.usd"
+          },
+          "timestamp": {
+            "value": "2026-12-06T00:00:00.000Z",
+            "meaning": "provider-price-updated-at"
+          },
+          "retrievedAt": "2026-12-06T00:00:04.000Z",
+          "provenance": "synthetic",
+          "status": "observed",
+          "value": "1000000",
+          "unit": "micro-usd-per-output-token"
+        },
+        "tokenSecurity": {
+          "is_honeypot": {
+            "subject": {
+              "network": "solana",
+              "tokenAddress": "fixture-healthy-mint"
+            },
+            "source": {
+              "provider": "CoinGecko",
+              "locator": "/onchain/networks/solana/tokens/fixture-healthy-mint/info",
+              "field": "is_honeypot"
+            },
+            "timestamp": {
+              "value": "2026-12-06T00:00:00.000Z",
+              "meaning": "fixture-retrieved-at"
+            },
+            "provenance": "synthetic",
+            "status": "observed",
+            "value": false
+          }
+        },
+        "orderValue": {
+          "subject": {
+            "network": "solana",
+            "candidateRef": "replay-candidate-allow",
+            "inputMint": "replay-input-usdc",
+            "inputAmountAtomic": "25000000"
+          },
+          "source": {
+            "provider": "fixture",
+            "locator": "fixtures/replay.json#allow-healthy-swap/orderValue"
+          },
+          "timestamp": {
+            "value": "2026-12-06T00:00:05.000Z",
+            "meaning": "order-valued-at"
+          },
+          "provenance": "synthetic",
+          "status": "observed",
+          "value": "25000000",
+          "unit": "micro-usd"
+        },
+        "programs": {
+          "subject": {
+            "network": "solana",
+            "candidateRef": "replay-candidate-allow"
+          },
+          "source": {
+            "provider": "fixture",
+            "locator": "fixtures/replay.json#allow-healthy-swap/programs"
+          },
+          "timestamp": {
+            "value": "2026-12-06T00:00:05.000Z",
+            "meaning": "programs-observed-at"
+          },
+          "provenance": "synthetic",
+          "status": "observed",
+          "value": [
+            "11111111111111111111111111111111",
+            "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+          ],
+          "unit": "solana-program-ids",
+          "coverage": "complete"
+        }
+      }
+    },
+    {
+      "id": "block-lookalike-and-over-cap",
+      "description": "Look-alike candidate mint fails R-IDENTITY and spend exceeds R-TRADE-CAP.",
+      "intent": {
+        "network": "solana",
+        "walletRef": "replay-wallet",
+        "inputMint": "replay-input-usdc",
+        "amount": {
+          "value": "35000000",
+          "unit": "atomic"
+        },
+        "outputAsset": {
+          "coinGeckoId": "fixture-lookalike-token"
+        }
+      },
+      "snapshot": {
+        "evaluatedAt": "2026-12-06T00:00:10.000Z",
+        "candidate": {
+          "subject": {
+            "network": "solana",
+            "candidateRef": "replay-candidate-block"
+          },
+          "source": {
+            "provider": "fixture",
+            "locator": "fixtures/replay.json#block-lookalike-and-over-cap/candidate"
+          },
+          "timestamp": {
+            "value": "2026-12-06T00:00:05.000Z",
+            "meaning": "candidate-observed-at"
+          },
+          "provenance": "synthetic",
+          "value": "fixture-fake-lookalike-mint",
+          "unit": "solana-mint"
+        },
+        "identity": {
+          "subject": {
+            "network": "solana",
+            "coinGeckoId": "fixture-lookalike-token"
+          },
+          "source": {
+            "provider": "CoinGecko",
+            "locator": "/coins/fixture-lookalike-token",
+            "field": "platforms.solana"
+          },
+          "timestamp": {
+            "value": "2026-12-06T00:00:00.000Z",
+            "meaning": "fixture-retrieved-at"
+          },
+          "provenance": "synthetic",
+          "status": "observed",
+          "value": "fixture-canonical-mint",
+          "unit": "solana-mint"
+        },
+        "quote": {
+          "subject": {
+            "network": "solana",
+            "candidateRef": "replay-candidate-block",
+            "inputMint": "replay-input-usdc",
+            "outputMint": "fixture-fake-lookalike-mint",
+            "inputAmountAtomic": "35000000"
+          },
+          "source": {
+            "provider": "fixture",
+            "locator": "fixtures/replay.json#block-lookalike-and-over-cap/quote"
+          },
+          "timestamp": {
+            "value": "2026-12-06T00:00:05.000Z",
+            "meaning": "quote-observed-at"
+          },
+          "provenance": "synthetic",
+          "status": "observed",
+          "value": "1001000",
+          "unit": "micro-usd-per-output-token"
+        },
+        "referencePrice": {
+          "subject": {
+            "network": "solana",
+            "coinGeckoId": "fixture-lookalike-token",
+            "inputMint": "replay-input-usdc",
+            "outputMint": "fixture-fake-lookalike-mint",
+            "inputAmountAtomic": "35000000"
+          },
+          "source": {
+            "provider": "CoinGecko",
+            "locator": "/simple/price",
+            "field": "fixture-lookalike-token.usd"
+          },
+          "timestamp": {
+            "value": "2026-12-06T00:00:00.000Z",
+            "meaning": "provider-price-updated-at"
+          },
+          "retrievedAt": "2026-12-06T00:00:04.000Z",
+          "provenance": "synthetic",
+          "status": "observed",
+          "value": "1000000",
+          "unit": "micro-usd-per-output-token"
+        },
+        "tokenSecurity": {
+          "is_honeypot": {
+            "subject": {
+              "network": "solana",
+              "tokenAddress": "fixture-fake-lookalike-mint"
+            },
+            "source": {
+              "provider": "CoinGecko",
+              "locator": "/onchain/networks/solana/tokens/fixture-fake-lookalike-mint/info",
+              "field": "is_honeypot"
+            },
+            "timestamp": {
+              "value": "2026-12-06T00:00:00.000Z",
+              "meaning": "fixture-retrieved-at"
+            },
+            "provenance": "synthetic",
+            "status": "observed",
+            "value": false
+          }
+        },
+        "orderValue": {
+          "subject": {
+            "network": "solana",
+            "candidateRef": "replay-candidate-block",
+            "inputMint": "replay-input-usdc",
+            "inputAmountAtomic": "35000000"
+          },
+          "source": {
+            "provider": "fixture",
+            "locator": "fixtures/replay.json#block-lookalike-and-over-cap/orderValue"
+          },
+          "timestamp": {
+            "value": "2026-12-06T00:00:05.000Z",
+            "meaning": "order-valued-at"
+          },
+          "provenance": "synthetic",
+          "status": "observed",
+          "value": "35000000",
+          "unit": "micro-usd"
+        },
+        "programs": {
+          "subject": {
+            "network": "solana",
+            "candidateRef": "replay-candidate-block"
+          },
+          "source": {
+            "provider": "fixture",
+            "locator": "fixtures/replay.json#block-lookalike-and-over-cap/programs"
+          },
+          "timestamp": {
+            "value": "2026-12-06T00:00:05.000Z",
+            "meaning": "programs-observed-at"
+          },
+          "provenance": "synthetic",
+          "status": "observed",
+          "value": [
+            "11111111111111111111111111111111",
+            "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+          ],
+          "unit": "solana-program-ids",
+          "coverage": "complete"
+        }
+      }
+    },
+    {
+      "id": "escalate-unknown-honeypot",
+      "description": "Required honeypot signal is unavailable while other checks pass, escalating for human review.",
+      "intent": {
+        "network": "solana",
+        "walletRef": "replay-wallet",
+        "inputMint": "replay-input-usdc",
+        "amount": {
+          "value": "20000000",
+          "unit": "atomic"
+        },
+        "outputAsset": {
+          "coinGeckoId": "fixture-unverified-token"
+        }
+      },
+      "snapshot": {
+        "evaluatedAt": "2026-12-06T00:00:10.000Z",
+        "candidate": {
+          "subject": {
+            "network": "solana",
+            "candidateRef": "replay-candidate-escalate"
+          },
+          "source": {
+            "provider": "fixture",
+            "locator": "fixtures/replay.json#escalate-unknown-honeypot/candidate"
+          },
+          "timestamp": {
+            "value": "2026-12-06T00:00:05.000Z",
+            "meaning": "candidate-observed-at"
+          },
+          "provenance": "synthetic",
+          "value": "fixture-unverified-mint",
+          "unit": "solana-mint"
+        },
+        "identity": {
+          "subject": {
+            "network": "solana",
+            "coinGeckoId": "fixture-unverified-token"
+          },
+          "source": {
+            "provider": "CoinGecko",
+            "locator": "/coins/fixture-unverified-token",
+            "field": "platforms.solana"
+          },
+          "timestamp": {
+            "value": "2026-12-06T00:00:00.000Z",
+            "meaning": "fixture-retrieved-at"
+          },
+          "provenance": "synthetic",
+          "status": "observed",
+          "value": "fixture-unverified-mint",
+          "unit": "solana-mint"
+        },
+        "quote": {
+          "subject": {
+            "network": "solana",
+            "candidateRef": "replay-candidate-escalate",
+            "inputMint": "replay-input-usdc",
+            "outputMint": "fixture-unverified-mint",
+            "inputAmountAtomic": "20000000"
+          },
+          "source": {
+            "provider": "fixture",
+            "locator": "fixtures/replay.json#escalate-unknown-honeypot/quote"
+          },
+          "timestamp": {
+            "value": "2026-12-06T00:00:05.000Z",
+            "meaning": "quote-observed-at"
+          },
+          "provenance": "synthetic",
+          "status": "observed",
+          "value": "1001000",
+          "unit": "micro-usd-per-output-token"
+        },
+        "referencePrice": {
+          "subject": {
+            "network": "solana",
+            "coinGeckoId": "fixture-unverified-token",
+            "inputMint": "replay-input-usdc",
+            "outputMint": "fixture-unverified-mint",
+            "inputAmountAtomic": "20000000"
+          },
+          "source": {
+            "provider": "CoinGecko",
+            "locator": "/simple/price",
+            "field": "fixture-unverified-token.usd"
+          },
+          "timestamp": {
+            "value": "2026-12-06T00:00:00.000Z",
+            "meaning": "provider-price-updated-at"
+          },
+          "retrievedAt": "2026-12-06T00:00:04.000Z",
+          "provenance": "synthetic",
+          "status": "observed",
+          "value": "1000000",
+          "unit": "micro-usd-per-output-token"
+        },
+        "tokenSecurity": {
+          "is_honeypot": {
+            "subject": {
+              "network": "solana",
+              "tokenAddress": "fixture-unverified-mint"
+            },
+            "source": {
+              "provider": "CoinGecko",
+              "locator": "/onchain/networks/solana/tokens/fixture-unverified-mint/info",
+              "field": "is_honeypot"
+            },
+            "timestamp": {
+              "value": "2026-12-06T00:00:00.000Z",
+              "meaning": "fixture-retrieved-at"
+            },
+            "provenance": "synthetic",
+            "status": "unavailable",
+            "reason": "Recorded token info response omitted is_honeypot."
+          }
+        },
+        "orderValue": {
+          "subject": {
+            "network": "solana",
+            "candidateRef": "replay-candidate-escalate",
+            "inputMint": "replay-input-usdc",
+            "inputAmountAtomic": "20000000"
+          },
+          "source": {
+            "provider": "fixture",
+            "locator": "fixtures/replay.json#escalate-unknown-honeypot/orderValue"
+          },
+          "timestamp": {
+            "value": "2026-12-06T00:00:05.000Z",
+            "meaning": "order-valued-at"
+          },
+          "provenance": "synthetic",
+          "status": "observed",
+          "value": "20000000",
+          "unit": "micro-usd"
+        },
+        "programs": {
+          "subject": {
+            "network": "solana",
+            "candidateRef": "replay-candidate-escalate"
+          },
+          "source": {
+            "provider": "fixture",
+            "locator": "fixtures/replay.json#escalate-unknown-honeypot/programs"
+          },
+          "timestamp": {
+            "value": "2026-12-06T00:00:05.000Z",
+            "meaning": "programs-observed-at"
+          },
+          "provenance": "synthetic",
+          "status": "observed",
+          "value": [
+            "11111111111111111111111111111111",
+            "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+          ],
+          "unit": "solana-program-ids",
+          "coverage": "complete"
+        }
+      }
+    }
+  ]
+}
