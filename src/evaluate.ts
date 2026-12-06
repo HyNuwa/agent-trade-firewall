@@ -777,6 +777,8 @@ export function createOfflineEvaluator(snapshot: FixtureSnapshot) {
   };
 }
 
+export type Decision = ReturnType<ReturnType<typeof createOfflineEvaluator>>;
+
 export function createOfflineActiveEvaluator(
   snapshot: FixtureSnapshot,
   getActivePolicy: () => ApprovedPolicy | undefined,

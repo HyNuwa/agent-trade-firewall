@@ -2,7 +2,7 @@
 
 Agent Trade Firewall is a planned pre-signing policy gate for AI agents that propose Solana swaps. The agent proposes a trade; deterministic rules evaluate the quote, token, route, and transaction against an operator-approved policy. The decision explains whether the candidate may proceed, must stop, or needs human review.
 
-> **Current status: offline policy approval and identity, price, pool, token safety, holder, per-trade cap and program allowlist evaluation.** The test suite reviews and approves synthetic policies and exercises `R-IDENTITY`, `R-PRICE`, `R-LIQUIDITY`, `R-SIZE`, `R-AGE`, `R-MINT-AUTHORITY`, `R-FREEZE-AUTHORITY`, `R-HONEYPOT`, `R-TRUST`, `R-HOLDERS`, `R-DEVELOPER`, `R-TRADE-CAP` and `R-PROGRAMS`. It does not fetch live data, replay recorded responses, sign or submit transactions, or write proposals. No verdict here authorizes signing a real transaction.
+> **Current status: offline policy approval, deterministic rule evaluation, and an offline MCP replay server.** The test suite reviews and approves synthetic policies, exercises `R-IDENTITY`, `R-PRICE`, `R-LIQUIDITY`, `R-SIZE`, `R-AGE`, `R-MINT-AUTHORITY`, `R-FREEZE-AUTHORITY`, `R-HONEYPOT`, `R-TRUST`, `R-HOLDERS`, `R-DEVELOPER`, `R-TRADE-CAP` and `R-PROGRAMS`, and exposes `evaluate` as an MCP tool over stdio against local replay fixtures. It does not fetch live data, sign or submit transactions, or write proposals. No verdict here authorizes signing a real transaction.
 
 ## What the firewall is designed to do
 
@@ -70,6 +70,24 @@ An approved synthetic policy can also add pool checks for the candidate's routed
 The approval tests use a stand-in compiler to turn operator instructions into a structured draft. The same validator accepts manually supplied drafts and rejects unsupported fields or rules, missing values, and invalid thresholds. The operator reviews an immutable draft and explicitly approves that exact revision; a rejected, invalid, or unapproved edit does not replace the active policy. Offline evaluation loads the active revision for each decision and does not call a compiler.
 
 The in-memory lifecycle, schema, wallet and asset identifiers, fixed clock, and 60-second freshness limit are **test-only**, not production defaults or public API commitments. There is no live compiler, persistent policy store, or operator authentication integration. Fixture policies grant no signing or proposal permissions. The [open decisions](.scratch/agent-trade-firewall/spec.md#open-decisions) remain open.
+
+## Run the offline MCP replay server
+
+An MCP server exposes the same offline `evaluate` engine as a read-only `evaluate` tool (`D-SURFACES`, `D-EXPLAIN`, `D-REPLAY`; stories 29, 31, 32). At startup the server reviews and approves the fixture bundle's policy via `createOfflinePolicyLifecycle()`; untrusted tool arguments cannot override the policy or inject extra fields.
+
+Run the real MCP client replay demo (spawns the stdio server against [`fixtures/replay.json`](fixtures/replay.json) and returns `allow`, `block`, and `escalate` structured decisions):
+
+```sh
+npm run mcp:demo
+```
+
+Or start the stdio MCP server directly for an MCP-capable client:
+
+```sh
+npm run mcp:server
+```
+
+**O-07 test-only stand-ins:** Node.js 24.22.3 with `@modelcontextprotocol/sdk@1.32.2` and `zod@3.25.76`; stdio JSON-RPC transport; `structuredContent` plus JSON text `content` for decisions and `{ error: { code, message } }` with `isError: true` for validation or missing-fixture errors; local JSON replay bundle at `fixtures/replay.json`; no decision log persistence. This does not settle production transport, SDK version pinning, fixture storage, or audit persistence (O-07).
 
 ## Scope
 
