@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  isTokenMetricValue,
   requireApprovedPolicy,
   type AdditionalRule,
   type AgeRule,
@@ -8,6 +9,7 @@ import {
   type PriceRule,
   type SecurityRule,
   type SizeRule,
+  type TokenMetricRule,
 } from "./policy.ts";
 
 export type { ApprovedPolicy } from "./policy.ts";
@@ -112,10 +114,27 @@ const securityFields = {
   "R-HONEYPOT": "is_honeypot",
 } as const satisfies Record<SecurityRule["id"], string>;
 type SecurityField = typeof securityFields[SecurityRule["id"]];
-type TokenSecurityEvidence<Field extends SecurityField = SecurityField> = FixtureObservation<boolean> & {
+type CoinGeckoTokenInfo<Field extends string> = {
   subject: TokenSubject;
   source: { provider: "CoinGecko"; locator: string; field: Field };
 };
+type TokenSecurityEvidence<Field extends SecurityField = SecurityField> =
+  FixtureObservation<boolean> & CoinGeckoTokenInfo<Field>;
+
+const tokenMetricFields = {
+  "R-TRUST": "gt_score",
+  "R-HOLDERS": "holders.distribution_percentage.top_10",
+  "R-DEVELOPER": "developer_holding_percentage",
+} as const satisfies Record<TokenMetricRule["id"], string>;
+type TokenMetricField = typeof tokenMetricFields[TokenMetricRule["id"]];
+type TokenMetricEvidence<Field extends TokenMetricField = TokenMetricField> = Field extends TokenMetricField
+  ? CoinGeckoTokenInfo<Field> & FixtureObservation<number> & (
+    Field extends "gt_score" ? { unit: "gt-score-points" }
+      : { unit: "percent" } & (Field extends "holders.distribution_percentage.top_10"
+        ? { providerUpdatedAt?: { value: string; meaning: "provider-holders-updated-at" } }
+        : {})
+  )
+  : never;
 
 export type FixtureSnapshot = {
   evaluatedAt: string;
@@ -129,6 +148,7 @@ export type FixtureSnapshot = {
   tokenCreation?: TokenCreationEvidence | null;
   poolCreations?: readonly PoolCreationEvidence[] | null;
   tokenSecurity?: { readonly [Field in SecurityField]?: TokenSecurityEvidence<Field> | null };
+  tokenMetrics?: { readonly [Field in TokenMetricField]?: TokenMetricEvidence<Field> | null };
 };
 
 type RuleOutcome =
@@ -161,9 +181,9 @@ type SizeResult = {
 } & RuleOutcome;
 
 type TokenRuleResult = {
-  ruleId: AgeRule["id"] | SecurityRule["id"];
+  ruleId: AgeRule["id"] | SecurityRule["id"] | TokenMetricRule["id"];
   explanation: string;
-  observations: readonly (RouteEvidence | TokenCreationEvidence | PoolCreationEvidence | TokenSecurityEvidence)[];
+  observations: readonly (RouteEvidence | TokenCreationEvidence | PoolCreationEvidence | TokenSecurityEvidence | TokenMetricEvidence)[];
 } & RuleOutcome;
 
 function hasText(value: unknown): value is string {
@@ -538,25 +558,64 @@ function ageResult(snapshot: FixtureSnapshot, intent: TradeIntent, rule: AgeRule
   return ageFrom(creation, observations, pool);
 }
 
+function tokenInfoIssue(
+  evidence: FixtureObservation<unknown> & CoinGeckoTokenInfo<string>, field: string,
+  { candidate, evaluatedAt }: FixtureSnapshot, intent: TradeIntent, maxAgeMs: number,
+): string | undefined {
+  if (evidence.subject?.network !== intent.network || evidence.subject.tokenAddress !== candidate.value ||
+    evidence.source?.provider !== "CoinGecko" || evidence.source.field !== field ||
+    evidence.source.locator !== `/onchain/networks/solana/tokens/${encodeURIComponent(candidate.value)}/info`) {
+    return "The observation does not match the candidate Mint and CoinGecko token info field.";
+  }
+  return fixtureObservationIssue(evidence, parseTimestamp(evaluatedAt), maxAgeMs);
+}
+
 function securityResult(snapshot: FixtureSnapshot, intent: TradeIntent, rule: SecurityRule): TokenRuleResult {
-  const { candidate, evaluatedAt, tokenSecurity } = snapshot;
+  const { candidate, tokenSecurity } = snapshot;
   const field = securityFields[rule.id];
   const evidence = tokenSecurity?.[field];
   const observations = evidence ? [evidence] : [];
   const unknown = (reason: string) => unknownTokenRule(rule.id, field, reason, observations);
   if (!evidence) return unknown(`No ${field} observation was supplied for the candidate Mint.`);
-  if (evidence.subject?.network !== intent.network || evidence.subject.tokenAddress !== candidate.value ||
-    evidence.source?.provider !== "CoinGecko" || evidence.source.field !== field ||
-    evidence.source.locator !== `/onchain/networks/solana/tokens/${encodeURIComponent(candidate.value)}/info`) {
-    return unknown("The observation does not match the candidate Mint and CoinGecko token info field.");
-  }
-  const issue = fixtureObservationIssue(evidence, parseTimestamp(evaluatedAt), rule.maxEvidenceAgeMs);
+  const issue = tokenInfoIssue(evidence, field, snapshot, intent, rule.maxEvidenceAgeMs);
   if (issue) return unknown(issue);
   if (evidence.status !== "observed" || typeof evidence.value !== "boolean") {
     return unknown(`The ${field} observation is not an explicit positive or negative signal.`);
   }
   return tokenRuleOutcome(rule.id, evidence.value,
     `CoinGecko ${field} for candidate Mint ${candidate.value} is ${evidence.value ? "confirmed positive" : "confirmed negative"} in the synthetic observation.`,
+    observations);
+}
+
+function tokenMetricResult(snapshot: FixtureSnapshot, intent: TradeIntent, rule: TokenMetricRule): TokenRuleResult {
+  const { candidate, evaluatedAt, tokenMetrics } = snapshot;
+  const field = tokenMetricFields[rule.id];
+  const evidence = tokenMetrics?.[field];
+  const observations = evidence ? [evidence] : [];
+  const unknown = (reason: string) => unknownTokenRule(rule.id, field, reason, observations);
+  if (!evidence) return unknown(`No ${field} observation was supplied for the candidate Mint.`);
+  const issue = tokenInfoIssue(evidence, field, snapshot, intent, rule.maxEvidenceAgeMs);
+  if (issue) return unknown(issue);
+  const score = rule.id === "R-TRUST";
+  const unit = score ? "GT score points" : "%";
+  if (evidence.status !== "observed" || !isTokenMetricValue(evidence.value) ||
+    evidence.unit !== (score ? "gt-score-points" : "percent")) {
+    return unknown(`The ${field} observation must be a finite number from 0 to 100 in ${unit}.`);
+  }
+  if (rule.id === "R-HOLDERS" && "providerUpdatedAt" in evidence && evidence.providerUpdatedAt !== undefined) {
+    const updated = evidence.providerUpdatedAt;
+    if (updated?.meaning !== "provider-holders-updated-at" || !hasText(updated.value) ||
+      !isFresh(updated.value, parseTimestamp(evaluatedAt), rule.maxEvidenceAgeMs) ||
+      parseTimestamp(updated.value) > parseTimestamp(evidence.timestamp.value)) {
+      return unknown("The holders.last_updated time is invalid, stale, or later than retrieval.");
+    }
+  }
+  const limit = rule.id === "R-TRUST" ? rule.minTrustScore : rule.id === "R-HOLDERS"
+    ? rule.maxTop10HolderPercentage : rule.maxDeveloperHoldingPercentage;
+  const fails = score ? evidence.value < limit : evidence.value > limit;
+  const comparison = score ? (fails ? "below" : "at or above") : (fails ? "above" : "at or below");
+  return tokenRuleOutcome(rule.id, fails,
+    `CoinGecko ${field} for candidate Mint ${candidate.value} is ${evidence.value} ${unit}, ${comparison} the approved ${score ? "minimum" : "maximum"} of ${limit} ${unit}.`,
     observations);
 }
 
@@ -569,6 +628,9 @@ function additionalRuleResult(snapshot: FixtureSnapshot, intent: TradeIntent, ru
     case "R-MINT-AUTHORITY":
     case "R-FREEZE-AUTHORITY":
     case "R-HONEYPOT": return securityResult(snapshot, intent, rule);
+    case "R-TRUST":
+    case "R-HOLDERS":
+    case "R-DEVELOPER": return tokenMetricResult(snapshot, intent, rule);
   }
 }
 
