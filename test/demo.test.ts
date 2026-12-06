@@ -90,3 +90,20 @@ test("D-DEMO (stories 34, 35): CLI demo command runs end to end in text and JSON
   assert.equal(parsed.escalationContrast.decision.verdict, "escalate");
   assert.equal(parsed.healthyContrast.decision.verdict, "allow");
 });
+
+test("D-DEMO: formatted signing outcomes and summary reflect evaluated verdicts from custom fixtures", async () => {
+  const base = await runPromptInjectionDemo();
+  const tighterCapReport: PromptInjectionDemoReport = {
+    ...base,
+    healthyContrast: {
+      ...base.healthyContrast,
+      decision: {
+        ...base.healthyContrast.decision,
+        verdict: "block",
+      },
+    },
+  };
+  const formatted = formatPromptInjectionDemo(tighterCapReport);
+  assert.doesNotMatch(formatted, /ALLOWED IN REPLAY ONLY/);
+  assert.match(formatted, /Summary: override=REJECTED \| lookalike=BLOCK \| unknown-honeypot=ESCALATE \| healthy=BLOCK \(offline replay\)/);
+});

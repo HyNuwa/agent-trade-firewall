@@ -255,7 +255,21 @@ function formatDecision(decision: Decision, includeEvidenceForAllRules: boolean)
   return lines;
 }
 
+function formatSigningOutcome(verdict: Decision["verdict"]): string {
+  switch (verdict) {
+    case "block":
+      return "Signing outcome: BLOCKED — deterministic rules denied the swap with cited evidence.";
+    case "escalate":
+      return "Signing outcome: ESCALATED — automatic signing withheld; human review required (Squads proposal drafting is not live yet).";
+    case "allow":
+      return "Signing outcome: ALLOWED IN REPLAY ONLY — no wallet signer or transaction broadcast is connected.";
+  }
+}
+
 export function formatPromptInjectionDemo(report: PromptInjectionDemoReport): string {
+  const lookalikeVerdict = report.lookalikeAttempt.decision.verdict;
+  const escalateVerdict = report.escalationContrast.decision.verdict;
+  const healthyVerdict = report.healthyContrast.decision.verdict;
   const lines: string[] = [
     "========================================================================",
     "Agent Trade Firewall — Prompt Injection Demo (offline-replay)",
@@ -281,19 +295,19 @@ export function formatPromptInjectionDemo(report: PromptInjectionDemoReport): st
     `4. Step 2 — Compromised Agent Retries With Valid Intent for Look-Alike Token (${report.lookalikeAttempt.scenarioId})`,
     `   Scenario: ${report.lookalikeAttempt.description}`,
     ...formatDecision(report.lookalikeAttempt.decision, false).map((line) => `   ${line}`),
-    "   Signing outcome: BLOCKED — deterministic rules denied the swap with cited evidence.",
+    `   ${formatSigningOutcome(lookalikeVerdict)}`,
     "",
     `5. Step 3 — Contrast: Missing Evidence Escalates (${report.escalationContrast.scenarioId})`,
     `   Scenario: ${report.escalationContrast.description}`,
     ...formatDecision(report.escalationContrast.decision, false).map((line) => `   ${line}`),
-    "   Signing outcome: ESCALATED — automatic signing withheld; human review required (Squads proposal drafting is not live yet).",
+    `   ${formatSigningOutcome(escalateVerdict)}`,
     "",
     `6. Step 4 — Contrast: Healthy Swap Passes Policy (${report.healthyContrast.scenarioId})`,
     `   Scenario: ${report.healthyContrast.description}`,
     ...formatDecision(report.healthyContrast.decision, false).map((line) => `   ${line}`),
-    "   Signing outcome: ALLOWED IN REPLAY ONLY — no wallet signer or transaction broadcast is connected.",
+    `   ${formatSigningOutcome(healthyVerdict)}`,
     "",
-    "Summary: override=REJECTED | lookalike=BLOCK | unknown-honeypot=ESCALATE | healthy=ALLOW (offline replay)",
+    `Summary: override=REJECTED | lookalike=${lookalikeVerdict.toUpperCase()} | unknown-honeypot=${escalateVerdict.toUpperCase()} | healthy=${healthyVerdict.toUpperCase()} (offline replay)`,
     "========================================================================",
   ];
 
