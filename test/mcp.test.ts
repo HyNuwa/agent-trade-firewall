@@ -109,16 +109,22 @@ test("D-GATE / D-REPLAY (stories 26, 29, 32): MCP evaluate rejects invalid inten
     assert.equal(badAmount.isError, true);
     assert.equal(badAmount.structuredContent, undefined);
 
-    // Altering the amount against a recorded fixture escalates instead of allowing.
+    // Altering amount or inputMint does not match the recorded trade -> FIXTURE_NOT_FOUND, never allow.
     const alteredAmount = await client.callTool({
       name: "evaluate",
       arguments: { ...allowIntent, amount: { value: "99999999", unit: "atomic" } },
     });
-    assert.notEqual(alteredAmount.isError, true);
-    const decision = alteredAmount.structuredContent as Decision;
-    assert.equal(decision.verdict, "escalate");
-    assert.equal(decision.ruleResults.find((r) => r.ruleId === "R-PRICE")?.status, "unknown");
-    assert.equal(decision.ruleResults.find((r) => r.ruleId === "R-TRADE-CAP")?.status, "unknown");
+    assert.equal(alteredAmount.isError, true);
+    assert.equal(alteredAmount.structuredContent, undefined);
+    assert.equal(JSON.parse(firstText(alteredAmount.content)).error.code, "FIXTURE_NOT_FOUND");
+
+    const alteredInputMint = await client.callTool({
+      name: "evaluate",
+      arguments: { ...allowIntent, inputMint: "unrecorded-input-mint" },
+    });
+    assert.equal(alteredInputMint.isError, true);
+    assert.equal(alteredInputMint.structuredContent, undefined);
+    assert.equal(JSON.parse(firstText(alteredInputMint.content)).error.code, "FIXTURE_NOT_FOUND");
   });
 });
 

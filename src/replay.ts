@@ -39,6 +39,39 @@ function requireNonEmptyText(value: unknown, path: string): string {
   return value;
 }
 
+function tradeKey(intent: TradeIntent): string {
+  return JSON.stringify([
+    intent.network,
+    intent.inputMint,
+    intent.amount.unit,
+    intent.amount.value,
+    intent.outputAsset.coinGeckoId,
+  ]);
+}
+
+function validateScenarioIntent(raw: unknown, path: string): TradeIntent {
+  if (!isPlainObject(raw)) {
+    throw new TypeError(`Replay bundle ${path}: expected a Trade Intent object.`);
+  }
+  if (raw.network !== "solana") {
+    throw new TypeError(`Replay bundle ${path}.network: expected "solana".`);
+  }
+  requireNonEmptyText(raw.walletRef, `${path}.walletRef`);
+  requireNonEmptyText(raw.inputMint, `${path}.inputMint`);
+  if (!isPlainObject(raw.amount)) {
+    throw new TypeError(`Replay bundle ${path}.amount: expected an amount object.`);
+  }
+  const amountValue = requireNonEmptyText(raw.amount.value, `${path}.amount.value`);
+  if (!/^[1-9]\d*$/.test(amountValue) || raw.amount.unit !== "atomic") {
+    throw new TypeError(`Replay bundle ${path}.amount: expected a positive integer atomic amount.`);
+  }
+  if (!isPlainObject(raw.outputAsset)) {
+    throw new TypeError(`Replay bundle ${path}.outputAsset: expected an outputAsset object.`);
+  }
+  requireNonEmptyText(raw.outputAsset.coinGeckoId, `${path}.outputAsset.coinGeckoId`);
+  return raw as TradeIntent;
+}
+
 export function loadReplayBundleFromObject(input: unknown): LoadedReplayBundle {
   if (!isPlainObject(input)) {
     throw new TypeError("Replay bundle $: expected a plain object.");
@@ -57,7 +90,7 @@ export function loadReplayBundleFromObject(input: unknown): LoadedReplayBundle {
   const policy = lifecycle.approve(lifecycle.review(input.policy));
 
   const seenIds = new Set<string>();
-  const snapshotsByCoinGeckoId = new Map<string, FixtureSnapshot>();
+  const snapshotsByTradeKey = new Map<string, FixtureSnapshot>();
   const scenarios: ReplayScenario[] = input.scenarios.map((raw, index) => {
     const path = `$.scenarios[${index}]`;
     if (!isPlainObject(raw)) {
@@ -69,16 +102,11 @@ export function loadReplayBundleFromObject(input: unknown): LoadedReplayBundle {
     }
     seenIds.add(id);
     const description = requireNonEmptyText(raw.description, `${path}.description`);
-    if (!isPlainObject(raw.intent) || !isPlainObject(raw.intent.outputAsset)) {
-      throw new TypeError(`Replay bundle ${path}.intent: expected a Trade Intent object.`);
-    }
-    const coinGeckoId = requireNonEmptyText(
-      raw.intent.outputAsset.coinGeckoId,
-      `${path}.intent.outputAsset.coinGeckoId`,
-    );
-    if (snapshotsByCoinGeckoId.has(coinGeckoId)) {
+    const intent = validateScenarioIntent(raw.intent, `${path}.intent`);
+    const key = tradeKey(intent);
+    if (snapshotsByTradeKey.has(key)) {
       throw new TypeError(
-        `Replay bundle ${path}.intent.outputAsset.coinGeckoId: duplicate fixture for "${coinGeckoId}".`,
+        `Replay bundle ${path}.intent: duplicate fixture for trade ${intent.inputMint} -> ${intent.outputAsset.coinGeckoId} (${intent.amount.value}).`,
       );
     }
     if (!isPlainObject(raw.snapshot)) {
@@ -87,10 +115,10 @@ export function loadReplayBundleFromObject(input: unknown): LoadedReplayBundle {
     const scenario = Object.freeze({
       id,
       description,
-      intent: raw.intent as TradeIntent,
+      intent,
       snapshot: raw.snapshot as FixtureSnapshot,
     });
-    snapshotsByCoinGeckoId.set(coinGeckoId, scenario.snapshot);
+    snapshotsByTradeKey.set(key, scenario.snapshot);
     return scenario;
   });
 
@@ -99,7 +127,7 @@ export function loadReplayBundleFromObject(input: unknown): LoadedReplayBundle {
     policy,
     scenarios: Object.freeze(scenarios),
     resolveSnapshot(intent: TradeIntent): FixtureSnapshot | undefined {
-      return snapshotsByCoinGeckoId.get(intent.outputAsset.coinGeckoId);
+      return snapshotsByTradeKey.get(tradeKey(intent));
     },
   });
 }
