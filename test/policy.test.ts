@@ -22,8 +22,8 @@ test("Policy lifecycle (25): strict validation identifies malformed or unsupport
     [{ ...draft, scope: { ...draft.scope, mode: "live" } }, /\$\.scope\.mode: expected "synthetic"/],
     [{ ...draft, scope: { ...draft.scope, walletRef: null } }, /\$\.scope\.walletRef: expected a non-empty string/],
     [{ ...draft, rules: { 0: rule, length: 1 } }, /\$\.rules: expected exactly one/],
-    [{ ...draft, rules: [rule, rule] }, /\$\.rules: expected exactly one/],
-    [{ ...draft, rules: [{ ...rule, id: "R-PRICE" }] }, /\$\.rules\[0\]\.id: only "R-IDENTITY" is supported/],
+    [{ ...draft, rules: [rule, rule] }, /\$\.rules\[1\].*required field is missing/],
+    [{ ...draft, rules: [{ ...rule, id: "R-POOL" }] }, /\$\.rules\[0\]\.id: expected "R-IDENTITY"/],
     [{ ...draft, rules: [{ ...rule, required: false }] }, /\$\.rules\[0\]\.required: expected true/],
     [{ ...draft, rules: [{ ...rule, onFailure: "escalate" }] }, /\$\.rules\[0\]\.onFailure: expected "block"/],
     [{ ...draft, rules: [{ ...rule, maxEvidenceAgeSeconds: 60 }] }, /\$\.rules\[0\]\.maxEvidenceAgeSeconds: unsupported field/],
@@ -38,6 +38,21 @@ test("Policy lifecycle (25): strict validation identifies malformed or unsupport
   }
   const validBoundary = { ...draft, rules: [{ ...rule, maxEvidenceAgeMs: 0 }] };
   assert.deepEqual(validateDraftPolicy(validBoundary), validBoundary);
+});
+
+test("R-PRICE (3): the price constraint requires an explicit non-negative integer threshold", () => {
+  const { id: _, ...shared } = rule;
+  const price = { ...shared, id: "R-PRICE" };
+  const priceDraft = (priceRule: unknown) => ({ ...draft, rules: [rule, priceRule] });
+
+  assert.throws(() => validateDraftPolicy(priceDraft(price)), /\$\.rules\[1\]\.maxDeviationBps: required field is missing/);
+  for (const maxDeviationBps of ["100", -1, 0.5, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(() => validateDraftPolicy(priceDraft({ ...price, maxDeviationBps })), /\$\.rules\[1\]\.maxDeviationBps: expected a non-negative safe integer/);
+  }
+  const exact = { ...price, maxDeviationBps: 0 };
+  const reviewed = validateDraftPolicy(priceDraft(exact));
+  assert.deepEqual(reviewed.rules, [rule, exact]);
+  assert.ok(Object.isFrozen(reviewed.rules[1]));
 });
 
 test("Policy lifecycle (24–25): only the pending reviewed object can activate an exact revision", () => {
