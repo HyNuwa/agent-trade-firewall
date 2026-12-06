@@ -59,10 +59,11 @@ const securityCases = [
   ["R-FREEZE-AUTHORITY", "freeze_authority"],
   ["R-HONEYPOT", "is_honeypot"],
 ] as const;
+const tokenInfo = { provider: "CoinGecko", locator: "/onchain/networks/solana/tokens/fixture-output-mint/info" } as const;
 function signal<Field extends typeof securityCases[number][1]>(field: Field) {
   return {
     ...observation,
-    source: { provider: "CoinGecko", locator: "/onchain/networks/solana/tokens/fixture-output-mint/info", field },
+    source: { ...tokenInfo, field },
     value: false,
   } as const;
 }
@@ -194,4 +195,98 @@ test("R-MINT-AUTHORITY / R-HONEYPOT (15, 20): a hard failure blocks without hidi
   }, ...securityRules);
   assert.equal(decision.verdict, "block");
   assert.deepEqual(decision.ruleResults.map(({ status }) => status), ["pass", "fail", "pass", "unknown"]);
+});
+
+const trust = { ...required, id: "R-TRUST", minTrustScore: 75.5 } as const;
+const holders = { ...required, id: "R-HOLDERS", maxTop10HolderPercentage: 40.25 } as const;
+const developer = { ...required, id: "R-DEVELOPER", maxDeveloperHoldingPercentage: 5 } as const;
+const metricRules = [trust, holders, developer] as const;
+
+function metric<Field extends string, Unit extends string>(field: Field, unit: Unit, value: number) {
+  return { ...observation, source: { ...tokenInfo, field }, unit, value } as const;
+}
+const tokenMetrics = {
+  gt_score: metric("gt_score", "gt-score-points", trust.minTrustScore),
+  "holders.distribution_percentage.top_10": {
+    ...metric("holders.distribution_percentage.top_10", "percent", holders.maxTop10HolderPercentage),
+    providerUpdatedAt: { value: "2026-12-05T23:59:50.000Z", meaning: "provider-holders-updated-at" },
+  },
+  developer_holding_percentage: metric("developer_holding_percentage", "percent", developer.maxDeveloperHoldingPercentage),
+} as const satisfies NonNullable<FixtureSnapshot["tokenMetrics"]>;
+const metricsSnapshot = { ...snapshot, tokenMetrics };
+
+for (const [index, [field, outside, comparison]] of ([
+  ["gt_score", 75.49, "below the approved minimum"],
+  ["holders.distribution_percentage.top_10", 40.26, "above the approved maximum"],
+  ["developer_holding_percentage", 5.01, "above the approved maximum"],
+] as const).entries()) {
+  test(`${metricRules[index].id} (11–13, 20–21): passes at the boundary, blocks beyond it, and cites its own observation`, () => {
+    const evidence = tokenMetrics[field];
+    const atBoundary = evaluate(metricsSnapshot, ...metricRules, ...securityRules);
+    assert.equal(atBoundary.verdict, "allow");
+    assert.equal(atBoundary.ruleResults[index + 1].status, "pass");
+    assert.deepEqual(atBoundary.ruleResults[index + 1].observations, [evidence]);
+
+    const overLimit = { ...evidence, value: outside };
+    const decision = evaluate({ ...metricsSnapshot, tokenMetrics: { ...tokenMetrics, [field]: overLimit } }, ...metricRules, ...securityRules);
+    assert.equal(decision.verdict, "block");
+    assert.deepEqual(decision.ruleResults.filter(({ status }) => status === "fail").map(({ ruleId }) => ruleId), [metricRules[index].id]);
+    const result = decision.ruleResults[index + 1];
+    assert.ok(result.explanation.includes(`${outside} ${index === 0 ? "GT score points" : "%"}, ${comparison} of ${evidence.value}`));
+    assert.deepEqual(result.observations, [overLimit]);
+  });
+
+  test(`${metricRules[index].id} (11–13, 15): unusable evidence stays unknown even with both other metrics present`, () => {
+    const evidence = tokenMetrics[field];
+    for (const value of [
+      undefined, null, { ...evidence, value: null }, { ...evidence, value: "unknown" },
+      { ...evidence, value: String(evidence.value) }, { ...evidence, value: -0.01 }, { ...evidence, value: 100.01 },
+      { ...evidence, value: NaN }, { ...evidence, value: Infinity }, { ...evidence, unit: "fraction" },
+      { ...evidence, status: "unavailable", reason: "Provider did not report this metric." },
+      { ...evidence, subject: { ...evidence.subject, tokenAddress: intent.inputMint } },
+      { ...evidence, source: { ...evidence.source, field: "unrelated_metric" } },
+      { ...evidence, source: { ...evidence.source, locator: "/onchain/networks/solana/tokens/fixture-input-mint/info" } },
+      { ...evidence, timestamp: { ...retrieval, value: "2026-12-05T00:00:00.000Z" } },
+    ]) {
+      const metrics = { ...tokenMetrics, [field]: value };
+      if (value === undefined) delete metrics[field];
+      const decision = evaluate({ ...metricsSnapshot, tokenMetrics: metrics }, ...metricRules);
+      assert.equal(decision.verdict, "escalate");
+      assert.deepEqual(decision.ruleResults.filter(({ status }) => status === "unknown").map(({ ruleId }) => ruleId), [metricRules[index].id]);
+      assert.deepEqual(decision.ruleResults[index + 1].observations, value ? [value] : []);
+    }
+  });
+}
+
+test("R-HOLDERS / R-DEVELOPER (12–13): zero is valid and an available holder update time is checked separately", () => {
+  const top10 = tokenMetrics["holders.distribution_percentage.top_10"];
+  const observations = {
+    ...tokenMetrics,
+    developer_holding_percentage: { ...tokenMetrics.developer_holding_percentage, value: 0 },
+  };
+  const zero = evaluate({ ...metricsSnapshot, tokenMetrics: { ...observations,
+    "holders.distribution_percentage.top_10": { ...top10, providerUpdatedAt: undefined, value: 0 },
+  } }, { ...holders, maxTop10HolderPercentage: 0 }, { ...developer, maxDeveloperHoldingPercentage: 0 });
+  assert.equal(zero.verdict, "allow");
+  for (const value of ["unknown", "2026-12-05T00:00:00.000Z", "2026-12-06T00:00:01.000Z"]) {
+    const stale = { ...top10, providerUpdatedAt: { ...top10.providerUpdatedAt, value } };
+    const decision = evaluate({ ...metricsSnapshot, tokenMetrics: {
+      ...observations, "holders.distribution_percentage.top_10": stale,
+    } }, holders, developer);
+    assert.equal(decision.verdict, "escalate");
+    assert.deepEqual(decision.ruleResults.map(({ status }) => status), ["pass", "unknown", "pass"]);
+    assert.deepEqual(decision.ruleResults[1].observations, [stale]);
+  }
+});
+
+test("R-TRUST / R-MINT-AUTHORITY (11): a passing score does not clear a failed security rule", () => {
+  const decision = evaluate({
+    ...metricsSnapshot,
+    tokenSecurity: { ...tokenSecurity, mint_authority: { ...tokenSecurity.mint_authority, value: true } },
+  }, ...metricRules, ...securityRules);
+  assert.equal(decision.verdict, "block");
+  assert.deepEqual(decision.ruleResults.map(({ ruleId, status }) => [ruleId, status]), [
+    ["R-IDENTITY", "pass"], ["R-TRUST", "pass"], ["R-HOLDERS", "pass"], ["R-DEVELOPER", "pass"],
+    ["R-MINT-AUTHORITY", "fail"], ["R-FREEZE-AUTHORITY", "pass"], ["R-HONEYPOT", "pass"],
+  ]);
 });

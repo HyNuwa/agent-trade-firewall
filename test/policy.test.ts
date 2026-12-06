@@ -10,6 +10,25 @@ const draft = {
   rules: [rule],
 } as const satisfies DraftPolicy;
 
+test("R-TRUST / R-HOLDERS / R-DEVELOPER (11–13, 25): each rule requires its own bounded threshold", () => {
+  const { id: _, ...shared } = rule;
+  for (const [id, field, valid] of [
+    ["R-TRUST", "minTrustScore", 75.5],
+    ["R-HOLDERS", "maxTop10HolderPercentage", 100],
+    ["R-DEVELOPER", "maxDeveloperHoldingPercentage", 0],
+  ] as const) {
+    const metric = { ...shared, id, [field]: valid };
+    const metricDraft = (...rules: unknown[]) => ({ ...draft, rules: [rule, ...rules] });
+    assert.deepEqual(validateDraftPolicy(metricDraft(metric)).rules, [rule, metric]);
+    assert.throws(() => validateDraftPolicy(metricDraft({ ...shared, id })), new RegExp(`${field}: required field is missing`));
+    for (const invalid of ["5", null, -0.01, 100.01, Infinity, NaN]) {
+      assert.throws(() => validateDraftPolicy(metricDraft({ ...metric, [field]: invalid })),
+        new RegExp(`${field}: expected a finite number from 0 to 100`));
+    }
+    assert.throws(() => validateDraftPolicy(metricDraft(metric, metric)), /already configured/);
+  }
+});
+
 test("Policy lifecycle (25): strict validation identifies malformed or unsupported policy fields", () => {
   const { maxEvidenceAgeMs: _, ...missingThreshold } = rule;
   const invalidDrafts = [

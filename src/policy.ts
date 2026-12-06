@@ -8,7 +8,12 @@ export type AgeRule = RequiredRule & Readonly<{ id: "R-AGE"; subject: "token" | 
 export type SecurityRule = RequiredRule & Readonly<{
   id: "R-MINT-AUTHORITY" | "R-FREEZE-AUTHORITY" | "R-HONEYPOT";
 }>;
-export type AdditionalRule = MarketRule | AgeRule | SecurityRule;
+export type TokenMetricRule = RequiredRule & (
+  | Readonly<{ id: "R-TRUST"; minTrustScore: number }>
+  | Readonly<{ id: "R-HOLDERS"; maxTop10HolderPercentage: number }>
+  | Readonly<{ id: "R-DEVELOPER"; maxDeveloperHoldingPercentage: number }>
+);
+export type AdditionalRule = MarketRule | AgeRule | SecurityRule | TokenMetricRule;
 
 export type DraftPolicy = Readonly<{
   schemaVersion: 1;
@@ -68,9 +73,19 @@ const marketThresholds = {
   "R-LIQUIDITY": { field: "minReserveMicroUsd", unit: "micro-USD" },
   "R-SIZE": { field: "maxOrderBpsOfReserve", unit: "basis points" },
 } as const;
+const tokenMetricThresholds = {
+  "R-TRUST": "minTrustScore",
+  "R-HOLDERS": "maxTop10HolderPercentage",
+  "R-DEVELOPER": "maxDeveloperHoldingPercentage",
+} as const;
 const optionalRuleIds = [
   ...Object.keys(marketThresholds), "R-AGE", "R-MINT-AUTHORITY", "R-FREEZE-AUTHORITY", "R-HONEYPOT",
+  ...Object.keys(tokenMetricThresholds),
 ];
+
+export function isTokenMetricValue(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 100;
+}
 
 function isAdditionalRuleId(id: unknown): id is AdditionalRule["id"] {
   return typeof id === "string" && optionalRuleIds.includes(id);
@@ -92,8 +107,9 @@ function validateRule(value: unknown, path: string, id: AdditionalRule["id"]): A
 function validateRule(value: unknown, path: string, id: "R-IDENTITY" | AdditionalRule["id"]) {
   const common = ["id", "required", "onFailure", "maxEvidenceAgeMs"] as const;
   const threshold = id === "R-PRICE" || id === "R-LIQUIDITY" || id === "R-SIZE" ? marketThresholds[id] : undefined;
+  const metricField = id === "R-TRUST" || id === "R-HOLDERS" || id === "R-DEVELOPER" ? tokenMetricThresholds[id] : undefined;
   const rule = fields(value, path, id === "R-AGE" ? [...common, "subject", "minAgeMs"]
-    : threshold ? [...common, threshold.field] : common);
+    : threshold ? [...common, threshold.field] : metricField ? [...common, metricField] : common);
   if (rule.required !== true) invalid(`${path}.required`, "expected true");
   if (rule.onFailure !== "block") invalid(`${path}.onFailure`, 'expected "block"');
   const maxEvidenceAgeMs = requireNonNegativeInteger(rule.maxEvidenceAgeMs, `${path}.maxEvidenceAgeMs`, "milliseconds");
@@ -103,9 +119,16 @@ function validateRule(value: unknown, path: string, id: "R-IDENTITY" | Additiona
     if (subject !== "token" && subject !== "pool") invalid(`${path}.subject`, 'expected "token" or "pool"');
     return Object.freeze({ ...base, subject, minAgeMs: requireNonNegativeInteger(minAgeMs, `${path}.minAgeMs`, "milliseconds") });
   }
-  if (!threshold) return Object.freeze(base);
-  const limit = requireNonNegativeInteger(rule[threshold.field], `${path}.${threshold.field}`, threshold.unit);
-  return Object.freeze({ ...base, [threshold.field]: limit });
+  if (threshold) {
+    const limit = requireNonNegativeInteger(rule[threshold.field], `${path}.${threshold.field}`, threshold.unit);
+    return Object.freeze({ ...base, [threshold.field]: limit });
+  }
+  if (metricField) {
+    const limit = rule[metricField];
+    if (!isTokenMetricValue(limit)) invalid(`${path}.${metricField}`, "expected a finite number from 0 to 100");
+    return Object.freeze({ ...base, [metricField]: limit });
+  }
+  return Object.freeze(base);
 }
 
 export function validateDraftPolicy(input: unknown): DraftPolicy {
