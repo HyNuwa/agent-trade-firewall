@@ -1,5 +1,12 @@
 import { createHash } from "node:crypto";
-import { requireApprovedPolicy, type ApprovedPolicy, type PriceRule } from "./policy.ts";
+import {
+  requireApprovedPolicy,
+  type ApprovedPolicy,
+  type LiquidityRule,
+  type MarketRule,
+  type PriceRule,
+  type SizeRule,
+} from "./policy.ts";
 
 export type { ApprovedPolicy } from "./policy.ts";
 
@@ -55,12 +62,41 @@ type ReferencePriceEvidence = PriceValue & {
   retrievedAt: string;
 };
 
+type UsdValue = { status: "observed"; value: string; unit: "micro-usd" } | { status: "unavailable"; reason: string };
+
+type RouteEvidence = {
+  subject: PriceSubject & { candidateRef: string };
+  source: { provider: "fixture"; locator: string };
+  timestamp: { value: string; meaning: "route-observed-at" };
+  provenance: "synthetic";
+} & (
+  | { status: "observed"; value: readonly string[]; unit: "solana-pool-addresses" }
+  | { status: "unavailable"; reason: string }
+);
+
+type PoolReserveEvidence = {
+  subject: { network: "solana"; tokenAddress: string; poolAddress: string };
+  source: { provider: "CoinGecko"; locator: string; field: "reserve_in_usd" };
+  timestamp: { value: string; meaning: "fixture-retrieved-at" };
+  provenance: "synthetic";
+} & UsdValue;
+
+type OrderValueEvidence = {
+  subject: { network: "solana"; candidateRef: string; inputMint: string; inputAmountAtomic: string };
+  source: { provider: "fixture"; locator: string };
+  timestamp: { value: string; meaning: "order-valued-at" };
+  provenance: "synthetic";
+} & UsdValue;
+
 export type FixtureSnapshot = {
   evaluatedAt: string;
   candidate: CandidateEvidence;
   identity?: IdentityEvidence;
   quote?: QuoteEvidence | null;
   referencePrice?: ReferencePriceEvidence | null;
+  route?: RouteEvidence | null;
+  poolReserves?: readonly PoolReserveEvidence[];
+  orderValue?: OrderValueEvidence | null;
 };
 
 type RuleOutcome =
@@ -80,6 +116,18 @@ type PriceResult = {
   observations: readonly (QuoteEvidence | ReferencePriceEvidence)[];
 } & RuleOutcome;
 
+type LiquidityResult = {
+  ruleId: "R-LIQUIDITY";
+  explanation: string;
+  observations: readonly (RouteEvidence | PoolReserveEvidence)[];
+} & RuleOutcome;
+
+type SizeResult = {
+  ruleId: "R-SIZE";
+  explanation: string;
+  observations: readonly (RouteEvidence | PoolReserveEvidence | OrderValueEvidence)[];
+} & RuleOutcome;
+
 function hasText(value: unknown): value is string {
   return typeof value === "string" && value.trim() !== "" && value === value.trim();
 }
@@ -87,6 +135,11 @@ function hasText(value: unknown): value is string {
 function parseTimestamp(value: string): number {
   const millis = Date.parse(value);
   return Number.isFinite(millis) && new Date(millis).toISOString() === value ? millis : NaN;
+}
+
+function isFresh(timestamp: string | undefined, evaluationTime: number, maxAgeMs: number): boolean {
+  const ageMs = evaluationTime - parseTimestamp(timestamp ?? "");
+  return Number.isFinite(ageMs) && ageMs >= 0 && ageMs <= maxAgeMs;
 }
 
 function validateIntent(intent: TradeIntent) {
@@ -126,8 +179,7 @@ function identityResult(
   ) {
     return unknown("The identity observation does not belong to the intended listed asset.");
   }
-  const ageMs = parseTimestamp(evaluatedAt) - parseTimestamp(identity.timestamp.value);
-  if (!Number.isFinite(ageMs) || ageMs < 0 || ageMs > maxEvidenceAgeMs) {
+  if (!isFresh(identity.timestamp.value, parseTimestamp(evaluatedAt), maxEvidenceAgeMs)) {
     return unknown("The identity observation has a missing, invalid, future, or stale timestamp.");
   }
   if (identity.status === "unavailable") {
@@ -158,8 +210,7 @@ function priceIssue(
   evaluationTime: number,
   maxAgeMs: number,
 ): string | undefined {
-  const ageMs = evaluationTime - parseTimestamp(evidence.timestamp?.value);
-  if (!Number.isFinite(ageMs) || ageMs < 0 || ageMs > maxAgeMs) {
+  if (!isFresh(evidence.timestamp?.value, evaluationTime, maxAgeMs)) {
     return `The ${label} has an invalid, future, or stale timestamp.`;
   }
   if (evidence.status === "unavailable") {
@@ -230,6 +281,148 @@ function priceResult(snapshot: FixtureSnapshot, intent: TradeIntent, policy: Pri
     : { ...base, status: "pass", explanation };
 }
 
+function usdIssue(
+  evidence: PoolReserveEvidence | OrderValueEvidence,
+  label: string,
+  evaluationTime: number,
+  maxAgeMs: number,
+  valuePattern: RegExp,
+): string | undefined {
+  if (!isFresh(evidence.timestamp?.value, evaluationTime, maxAgeMs)) {
+    return `The ${label} has an invalid, future, or stale timestamp.`;
+  }
+  if (evidence.status === "unavailable") {
+    return hasText(evidence.reason) ? evidence.reason : `The ${label} is unavailable.`;
+  }
+  if (evidence.status !== "observed" || evidence.unit !== "micro-usd" ||
+    !hasText(evidence.value) || !valuePattern.test(evidence.value)) {
+    return `The ${label} must be an integer amount of micro-USD; value or unit is unusable.`;
+  }
+}
+
+type RoutedPool =
+  | { issue: string; observations: readonly (RouteEvidence | PoolReserveEvidence)[] }
+  | {
+    pool: string;
+    reserve: PoolReserveEvidence & { status: "observed" };
+    observations: readonly [RouteEvidence, PoolReserveEvidence];
+  };
+
+// O-02 test-only: a route must name exactly one pool; split-route semantics stay open.
+function routedPool(snapshot: FixtureSnapshot, intent: TradeIntent, maxAgeMs: number): RoutedPool {
+  const { candidate, route, poolReserves = [], evaluatedAt } = snapshot;
+  if (!route) return { issue: "The synthetic candidate route is missing.", observations: [] };
+  const routeOnly = (issue: string) => ({ issue, observations: [route] });
+  const { subject } = route;
+  if (subject?.network !== intent.network || subject.candidateRef !== candidate.subject.candidateRef ||
+    subject.inputMint !== intent.inputMint || subject.outputMint !== candidate.value ||
+    subject.inputAmountAtomic !== intent.amount.value) {
+    return routeOnly("The route does not match the candidate and intended mints, direction, and input amount.");
+  }
+  if (route.provenance !== "synthetic" || route.source?.provider !== "fixture" ||
+    !hasText(route.source.locator) || route.timestamp?.meaning !== "route-observed-at") {
+    return routeOnly("The route lacks synthetic source or observation time metadata.");
+  }
+  const evaluationTime = parseTimestamp(evaluatedAt);
+  if (!isFresh(route.timestamp.value, evaluationTime, maxAgeMs)) {
+    return routeOnly("The route has an invalid, future, or stale timestamp.");
+  }
+  if (route.status === "unavailable") {
+    return routeOnly(hasText(route.reason) ? route.reason : "The candidate route is unavailable.");
+  }
+  if (route.status !== "observed" || route.unit !== "solana-pool-addresses" ||
+    !Array.isArray(route.value) || route.value.length === 0 || !route.value.every(hasText)) {
+    return routeOnly("The route must list the candidate's pool addresses; value or unit is unusable.");
+  }
+  if (route.value.length !== 1) {
+    return routeOnly(`The route uses ${route.value.length} pools; split-route liquidity semantics are open.`);
+  }
+
+  const [pool] = route.value;
+  // The same pool also appears in other tokens' pools queries; only the candidate token's query is evidence here.
+  const matches = poolReserves.filter((reserve) => reserve.subject?.network === intent.network &&
+    reserve.subject.poolAddress === pool && reserve.subject.tokenAddress === candidate.value);
+  if (matches.length === 0) {
+    return routeOnly(`No CoinGecko reserve observation for the candidate token matches routed pool ${pool}; absence is not a zero reserve.`);
+  }
+  if (matches.length > 1) {
+    return { issue: `Multiple CoinGecko reserve observations match routed pool ${pool}.`, observations: [route, ...matches] };
+  }
+  const [reserve] = matches;
+  const withReserve = (issue: string) => ({ issue, observations: [route, reserve] });
+  if (reserve.source?.provider !== "CoinGecko" ||
+    reserve.source.locator !== `/onchain/networks/solana/tokens/${encodeURIComponent(candidate.value)}/pools` ||
+    reserve.source.field !== "reserve_in_usd") {
+    return withReserve(`The reserve for pool ${pool} does not come from the candidate token's CoinGecko pools query.`);
+  }
+  if (reserve.provenance !== "synthetic" || reserve.timestamp?.meaning !== "fixture-retrieved-at") {
+    return withReserve("The pool reserve lacks synthetic provenance or retrieval time metadata.");
+  }
+  const issue = usdIssue(reserve, "pool reserve", evaluationTime, maxAgeMs, /^(0|[1-9]\d*)$/);
+  if (issue || reserve.status !== "observed") return withReserve(issue ?? "The pool reserve must be observed.");
+  return { pool, reserve, observations: [route, reserve] };
+}
+
+function liquidityResult(snapshot: FixtureSnapshot, intent: TradeIntent, policy: LiquidityRule): LiquidityResult {
+  const routed = routedPool(snapshot, intent, policy.maxEvidenceAgeMs);
+  const base = { ruleId: "R-LIQUIDITY", observations: routed.observations } as const;
+  if ("issue" in routed) {
+    return {
+      ...base,
+      status: "unknown",
+      explanation: `Cannot check the routed pool's reserve: ${routed.issue}`,
+      missingEvidence: routed.issue,
+    };
+  }
+  const belowMinimum = BigInt(routed.reserve.value) < BigInt(policy.minReserveMicroUsd);
+  const explanation = `CoinGecko reserve ${routed.reserve.value} micro-USD for routed pool ${routed.pool} is ${belowMinimum ? "below" : "at or above"} the approved minimum of ${policy.minReserveMicroUsd} micro-USD.`;
+  return belowMinimum
+    ? { ...base, status: "fail", severity: "hard", explanation }
+    : { ...base, status: "pass", explanation };
+}
+
+function sizeResult(snapshot: FixtureSnapshot, intent: TradeIntent, policy: SizeRule): SizeResult {
+  const { candidate, orderValue, evaluatedAt } = snapshot;
+  const routed = routedPool(snapshot, intent, policy.maxEvidenceAgeMs);
+  const observations = orderValue ? [...routed.observations, orderValue] : routed.observations;
+  const base = { ruleId: "R-SIZE", observations } as const;
+  const unknown = (reason: string): SizeResult => ({
+    ...base,
+    status: "unknown",
+    explanation: `Cannot compare the order size with the routed pool's reserve: ${reason}`,
+    missingEvidence: reason,
+  });
+
+  if ("issue" in routed) return unknown(routed.issue);
+  if (!orderValue) return unknown("The synthetic order valuation is missing.");
+  const { subject } = orderValue;
+  if (subject?.network !== intent.network || subject.candidateRef !== candidate.subject.candidateRef ||
+    subject.inputMint !== intent.inputMint || subject.inputAmountAtomic !== intent.amount.value) {
+    return unknown("The order valuation does not match the candidate, input mint, and input amount.");
+  }
+  if (orderValue.provenance !== "synthetic" || orderValue.source?.provider !== "fixture" ||
+    !hasText(orderValue.source.locator) || orderValue.timestamp?.meaning !== "order-valued-at") {
+    return unknown("The order valuation lacks synthetic source or valuation time metadata.");
+  }
+  const issue = usdIssue(orderValue, "order valuation", parseTimestamp(evaluatedAt), policy.maxEvidenceAgeMs, /^[1-9]\d*$/);
+  if (issue || orderValue.status !== "observed") return unknown(issue ?? "The order valuation must be observed.");
+
+  // O-02 test-only: order value over reserve in basis points, both in micro-USD, with no price impact model.
+  const exceedsMaximum = BigInt(orderValue.value) * 10_000n > BigInt(routed.reserve.value) * BigInt(policy.maxOrderBpsOfReserve);
+  const explanation = `Order value ${orderValue.value} micro-USD against CoinGecko reserve ${routed.reserve.value} micro-USD for routed pool ${routed.pool} ${exceedsMaximum ? "exceeds" : "is within"} the approved maximum of ${policy.maxOrderBpsOfReserve} bps of reserve.`;
+  return exceedsMaximum
+    ? { ...base, status: "fail", severity: "hard", explanation }
+    : { ...base, status: "pass", explanation };
+}
+
+function marketResult(snapshot: FixtureSnapshot, intent: TradeIntent, rule: MarketRule) {
+  switch (rule.id) {
+    case "R-PRICE": return priceResult(snapshot, intent, rule);
+    case "R-LIQUIDITY": return liquidityResult(snapshot, intent, rule);
+    case "R-SIZE": return sizeResult(snapshot, intent, rule);
+  }
+}
+
 export function createOfflineEvaluator(snapshot: FixtureSnapshot) {
   return function evaluate(tradeIntent: TradeIntent, policy: ApprovedPolicy | undefined) {
     validateIntent(tradeIntent);
@@ -240,7 +433,7 @@ export function createOfflineEvaluator(snapshot: FixtureSnapshot) {
     ) {
       throw new TypeError("The Approved Policy scope must match the Trade Intent network and wallet.");
     }
-    const [identityRule, priceRule] = approvedPolicy.rules;
+    const [identityRule, ...marketRules] = approvedPolicy.rules;
     const { candidate, evaluatedAt } = snapshot;
     const candidateTime = parseTimestamp(candidate.timestamp.value);
     const evaluationTime = parseTimestamp(evaluatedAt);
@@ -256,7 +449,7 @@ export function createOfflineEvaluator(snapshot: FixtureSnapshot) {
     }
 
     const identity = identityResult(snapshot, tradeIntent.outputAsset.coinGeckoId, identityRule.maxEvidenceAgeMs);
-    const ruleResults = priceRule ? [identity, priceResult(snapshot, tradeIntent, priceRule)] as const : [identity] as const;
+    const ruleResults = [identity, ...marketRules.map((rule) => marketResult(snapshot, tradeIntent, rule))];
     const verdict = ruleResults.some((rule) => rule.status === "fail") ? "block"
       : ruleResults.some((rule) => rule.status === "unknown") ? "escalate" : "allow";
     const decision = {

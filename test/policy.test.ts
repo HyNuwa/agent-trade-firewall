@@ -22,7 +22,7 @@ test("Policy lifecycle (25): strict validation identifies malformed or unsupport
     [{ ...draft, scope: { ...draft.scope, mode: "live" } }, /\$\.scope\.mode: expected "synthetic"/],
     [{ ...draft, scope: { ...draft.scope, walletRef: null } }, /\$\.scope\.walletRef: expected a non-empty string/],
     [{ ...draft, rules: { 0: rule, length: 1 } }, /\$\.rules: expected exactly one/],
-    [{ ...draft, rules: [rule, rule] }, /\$\.rules\[1\].*required field is missing/],
+    [{ ...draft, rules: [rule, rule] }, /\$\.rules\[1\]\.id: expected "R-PRICE", "R-LIQUIDITY", or "R-SIZE"/],
     [{ ...draft, rules: [{ ...rule, id: "R-POOL" }] }, /\$\.rules\[0\]\.id: expected "R-IDENTITY"/],
     [{ ...draft, rules: [{ ...rule, required: false }] }, /\$\.rules\[0\]\.required: expected true/],
     [{ ...draft, rules: [{ ...rule, onFailure: "escalate" }] }, /\$\.rules\[0\]\.onFailure: expected "block"/],
@@ -53,6 +53,33 @@ test("R-PRICE (3): the price constraint requires an explicit non-negative intege
   const reviewed = validateDraftPolicy(priceDraft(exact));
   assert.deepEqual(reviewed.rules, [rule, exact]);
   assert.ok(Object.isFrozen(reviewed.rules[1]));
+});
+
+test("R-LIQUIDITY / R-SIZE (6–7): pool constraints require explicit thresholds and appear at most once", () => {
+  const { id: _, ...shared } = rule;
+  const liquidity = { ...shared, id: "R-LIQUIDITY", minReserveMicroUsd: 0 };
+  const size = { ...shared, id: "R-SIZE", maxOrderBpsOfReserve: 0 };
+  const poolDraft = (...poolRules: unknown[]) => ({ ...draft, rules: [rule, ...poolRules] });
+
+  const { minReserveMicroUsd: __, ...noMinimum } = liquidity;
+  assert.throws(() => validateDraftPolicy(poolDraft(noMinimum)), /\$\.rules\[1\]\.minReserveMicroUsd: required field is missing/);
+  for (const invalidValue of ["1000", -1, 0.5, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(
+      () => validateDraftPolicy(poolDraft({ ...liquidity, minReserveMicroUsd: invalidValue })),
+      /\$\.rules\[1\]\.minReserveMicroUsd: expected a non-negative safe integer in micro-USD/,
+    );
+    assert.throws(
+      () => validateDraftPolicy(poolDraft(liquidity, { ...size, maxOrderBpsOfReserve: invalidValue })),
+      /\$\.rules\[2\]\.maxOrderBpsOfReserve: expected a non-negative safe integer in basis points/,
+    );
+  }
+  assert.throws(() => validateDraftPolicy(poolDraft({ ...size, minReserveMicroUsd: 0 })), /\$\.rules\[1\]\.minReserveMicroUsd: unsupported field/);
+  assert.throws(() => validateDraftPolicy(poolDraft(size, liquidity, size)), /\$\.rules\[3\]\.id: "R-SIZE" is already configured/);
+  assert.throws(() => validateDraftPolicy(poolDraft({ ...size, id: "R-POOL" })), /\$\.rules\[1\]\.id: expected "R-PRICE", "R-LIQUIDITY", or "R-SIZE"/);
+
+  const reviewed = validateDraftPolicy(poolDraft(size, liquidity));
+  assert.deepEqual(reviewed.rules, [rule, size, liquidity]);
+  assert.ok(reviewed.rules.every(Object.isFrozen));
 });
 
 test("Policy lifecycle (24–25): only the pending reviewed object can activate an exact revision", () => {

@@ -2,7 +2,7 @@
 
 Agent Trade Firewall is a planned pre-signing policy gate for AI agents that propose Solana swaps. The agent proposes a trade; deterministic rules evaluate the quote, token, route, and transaction against an operator-approved policy. The decision explains whether the candidate may proceed, must stop, or needs human review.
 
-> **Current status: offline policy approval, identity and price evaluation.** The test suite reviews and approves synthetic policies and exercises `R-IDENTITY` and `R-PRICE`. It does not fetch live data, replay recorded responses, sign or submit transactions, or write proposals. No verdict here authorizes signing a real transaction.
+> **Current status: offline policy approval, identity, price and pool evaluation.** The test suite reviews and approves synthetic policies and exercises `R-IDENTITY`, `R-PRICE`, `R-LIQUIDITY` and `R-SIZE`. It does not fetch live data, replay recorded responses, sign or submit transactions, or write proposals. No verdict here authorizes signing a real transaction.
 
 ## What the firewall is designed to do
 
@@ -50,6 +50,10 @@ The tests bind a synthetic snapshot to `evaluate(tradeIntent, approvedPolicy)`. 
 An approved synthetic policy can add a required price check (`R-PRICE`). The rule compares a synthetic quote and a synthetic CoinGecko `/simple/price` USD observation normalized to the same mints, swap direction and atomic input amount. It cites both supplied observations and the approved maximum in basis points; at the maximum it passes, above it blocks, and stale, missing or incompatible evidence is unknown.
 
 **O-02 test-only stand-in:** prices are supplied as positive integer micro-USD per output token. Deviation is the absolute quote/reference difference divided by the CoinGecko reference, multiplied by 10,000 for basis points, with no fee adjustment or rounding before the comparison. The rule checks both the quote observation time and the reference's modeled provider update time against the approved fixture freshness limit. This does not settle the live fee basis, directional formula, source selection or freshness limits.
+
+An approved synthetic policy can also add pool checks for the candidate's routed pool. `R-LIQUIDITY` compares a synthetic CoinGecko `reserve_in_usd` observation from the output token's `/onchain/networks/solana/tokens/{token_address}/pools` query with the approved minimum. `R-SIZE` compares a synthetic order valuation with that reserve against the approved maximum in basis points of reserve. Both cite the synthetic route and reserve (and, for `R-SIZE`, the order valuation) with the approved threshold; at the threshold they pass, past it they block. A routed pool with no matching reserve, a different pool for the same token, or a missing, stale or malformed route, reserve or valuation is unknown, never zero or a pass.
+
+**O-02 test-only stand-in:** a route must name exactly one pool; a split route is unknown. Reserves and order values are supplied as integer micro-USD; the order valuation is a fixture observation, not a CoinGecko figure. Size is order value × 10,000 over reserve, with no price impact model. This does not settle routed-pool or split-route size semantics, order valuation source, or live freshness limits.
 
 The approval tests use a stand-in compiler to turn operator instructions into a structured draft. The same validator accepts manually supplied drafts and rejects unsupported fields or rules, missing values, and invalid thresholds. The operator reviews an immutable draft and explicitly approves that exact revision; a rejected, invalid, or unapproved edit does not replace the active policy. Offline evaluation loads the active revision for each decision and does not call a compiler.
 
