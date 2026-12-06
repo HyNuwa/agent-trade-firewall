@@ -1,0 +1,54 @@
+# Agent Trade Firewall
+
+Agent Trade Firewall is a planned pre-signing policy gate for AI agents that propose Solana swaps. The agent proposes a trade; deterministic rules evaluate the quote, token, route, and transaction against an operator-approved policy. The decision explains whether the candidate may proceed, must stop, or needs human review.
+
+> **Current status: first offline evaluation slice.** The test suite exercises one required identity rule (`R-IDENTITY`) using synthetic observations. It does not fetch live data, replay recorded responses, sign or submit transactions, or write proposals. No verdict here authorizes signing a real transaction.
+
+## What the firewall is designed to do
+
+| Decision | Meaning |
+| --- | --- |
+| `allow` | The specific candidate passed all applicable checks. This is not a signature, a broadcast, or a guarantee of execution. |
+| `block` | A hard rule failed. The decision lists the reasons and may describe a different candidate to evaluate. |
+| `escalate` | A required fact is unknown or the policy explicitly calls for human review. The trade cannot proceed automatically; Squads is the planned review surface. |
+
+Operators define limits in plain language, review a compiled JSON policy, and approve the exact version to be enforced. The model is used for drafting policies, not for evaluating trades or granting exceptions. The target users are individual agent operators, treasury signers, and developers integrating the gate through MCP or Solana Agent Kit.
+
+## Read the docs in this order
+
+| If you need to… | Start here |
+| --- | --- |
+| Learn the vocabulary | [Domain glossary](CONTEXT.md) |
+| Implement a rule, output, or user flow | [Canonical product spec](.scratch/agent-trade-firewall/spec.md): requirements, contracts, reduction rules, and open decisions |
+| Trace responsibilities or change signing boundaries | [Architecture](docs/architecture.md): flows, module map, and trust boundaries |
+| Implement or debug an adapter | [Integrations and evidence](docs/integrations.md): provider fields, normalization, and failure semantics |
+| Write tests, reproduce a result, or prepare the demo | [Verification](docs/verification.md): acceptance matrix, fixtures, and delivery sequence |
+| Pick up or record local work | [Agent instructions](AGENTS.md) and [local issue workflow](docs/agents/issue-tracker.md) |
+
+The [AI Agents track snapshot](docs/track-ai-agents-rules.md) records submission context. The [opportunity research](docs/oportunidades-coingecko-long-tail.md) is background, not an implementation backlog. If a claim in a background document conflicts with the product spec, use the spec for project scope and flag the discrepancy. If a provider reference conflicts with a recorded probe, record the difference rather than assuming either applies to every token or plan.
+
+## How CoinGecko is intended to be used
+
+CoinGecko supplies the reference price, the Solana mint for listed assets, evidence about pool reserves and age, and GeckoTerminal token and trader signals. Those facts drive policy rules rather than decorating the result. The decision identifies the provider, observed metric, endpoint, and timestamp so an operator can distinguish live data, recorded data, and missing data. See the [endpoint and evidence mapping](docs/integrations.md).
+
+## How Solana is intended to be used
+
+The firewall evaluates proposed Solana swaps, with quotes from Jupiter and transaction simulation through Solana RPC. The wallet or signer must control whether an evaluated transaction can proceed; an MCP tool alone cannot enforce that boundary. A reviewable escalation is intended to become a Squads proposal, not an automatic swap or execution.
+
+## Run the offline tests
+
+Use Node.js 24.22.3 (see [`.nvmrc`](.nvmrc)). No credentials or `.env` file are needed. Installing the development dependencies may use the npm registry; running the tests uses only local fixtures.
+
+```sh
+npm install --ignore-scripts --no-audit --no-fund
+npm test
+npm run typecheck
+```
+
+The tests bind a synthetic snapshot to `evaluate(tradeIntent, approvedPolicy)`. The fixture Trade Intent names the intended output by CoinGecko ID; its candidate Mint is supplied independently. A matching Mint returns `allow` for this check alone, a known mismatch returns `block`, and unavailable identity returns `escalate`. Decisions cite the synthetic candidate observation and the CoinGecko endpoint and field modeled by the synthetic identity observation.
+
+The schema, wallet and asset identifiers, fixed clock, and 60-second freshness limit are **test-only**, not production defaults or public API commitments. The identity-only fixture policy grants no signing or proposal permissions. The [open decisions](.scratch/agent-trade-firewall/spec.md#open-decisions) remain open.
+
+## Scope
+
+The planned build is the swap policy gate, its evidence and audit trail, its two developer surfaces, and human escalation. Launchpads, pooled vaults, an agent marketplace, inference routing, an agent leaderboard, and hosted agent operation are not part of this build. The [spec](.scratch/agent-trade-firewall/spec.md#out-of-scope) lists the full exclusions and optional ideas separately.
