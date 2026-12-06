@@ -2,7 +2,7 @@
 
 Agent Trade Firewall is a planned pre-signing policy gate for AI agents that propose Solana swaps. The agent proposes a trade; deterministic rules evaluate the quote, token, route, and transaction against an operator-approved policy. The decision explains whether the candidate may proceed, must stop, or needs human review.
 
-> **Current status: first offline evaluation slice.** The test suite exercises one required identity rule (`R-IDENTITY`) using synthetic observations. It does not fetch live data, replay recorded responses, sign or submit transactions, or write proposals. No verdict here authorizes signing a real transaction.
+> **Current status: offline policy approval and identity evaluation.** The test suite reviews and approves synthetic policies and exercises one required identity rule (`R-IDENTITY`). It does not fetch live data, replay recorded responses, sign or submit transactions, or write proposals. No verdict here authorizes signing a real transaction.
 
 ## What the firewall is designed to do
 
@@ -47,7 +47,9 @@ npm run typecheck
 
 The tests bind a synthetic snapshot to `evaluate(tradeIntent, approvedPolicy)`. The fixture Trade Intent names the intended output by CoinGecko ID; its candidate Mint is supplied independently. A matching Mint returns `allow` for this check alone, a known mismatch returns `block`, and unavailable identity returns `escalate`. Decisions cite the synthetic candidate observation and the CoinGecko endpoint and field modeled by the synthetic identity observation.
 
-The schema, wallet and asset identifiers, fixed clock, and 60-second freshness limit are **test-only**, not production defaults or public API commitments. The identity-only fixture policy grants no signing or proposal permissions. The [open decisions](.scratch/agent-trade-firewall/spec.md#open-decisions) remain open.
+The approval tests use a stand-in compiler to turn operator instructions into a structured draft. The same validator accepts manually supplied drafts and rejects unsupported fields or rules, missing values, and invalid thresholds. The operator reviews an immutable draft and explicitly approves that exact revision; a rejected, invalid, or unapproved edit does not replace the active policy. Offline evaluation loads the active revision for each decision and does not call a compiler.
+
+The in-memory lifecycle, schema, wallet and asset identifiers, fixed clock, and 60-second freshness limit are **test-only**, not production defaults or public API commitments. There is no live compiler, persistent policy store, or operator authentication integration. The identity-only fixture policy grants no signing or proposal permissions. The [open decisions](.scratch/agent-trade-firewall/spec.md#open-decisions) remain open.
 
 ## Scope
 

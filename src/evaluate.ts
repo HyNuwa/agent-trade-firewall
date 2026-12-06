@@ -1,4 +1,7 @@
 import { createHash } from "node:crypto";
+import { requireApprovedPolicy, type ApprovedPolicy } from "./policy.ts";
+
+export type { ApprovedPolicy } from "./policy.ts";
 
 export type TradeIntent = {
   network: "solana";
@@ -6,18 +9,6 @@ export type TradeIntent = {
   inputMint: string;
   amount: { value: string; unit: "atomic" };
   outputAsset: { coinGeckoId: string };
-};
-
-export type ApprovedPolicy = {
-  schemaVersion: 1;
-  revision: string;
-  scope: { mode: "synthetic"; network: "solana"; walletRef: string };
-  rules: readonly [{
-    id: "R-IDENTITY";
-    required: true;
-    onFailure: "block";
-    maxEvidenceAgeMs: number;
-  }];
 };
 
 type CandidateEvidence = {
@@ -64,7 +55,7 @@ function parseTimestamp(value: string): number {
   return Number.isFinite(millis) && new Date(millis).toISOString() === value ? millis : NaN;
 }
 
-function validate(intent: TradeIntent, policy: ApprovedPolicy) {
+function validateIntent(intent: TradeIntent) {
   if (
     intent?.network !== "solana" ||
     !hasText(intent.walletRef) ||
@@ -76,24 +67,6 @@ function validate(intent: TradeIntent, policy: ApprovedPolicy) {
   ) {
     throw new TypeError("Expected a Solana Trade Intent with a listed output asset, wallet, input mint, and positive atomic amount.");
   }
-
-  const rule = policy?.rules?.[0];
-  if (
-    policy?.schemaVersion !== 1 ||
-    !hasText(policy.revision) ||
-    policy.scope?.mode !== "synthetic" ||
-    policy.scope.network !== intent.network ||
-    policy.scope.walletRef !== intent.walletRef ||
-    policy.rules?.length !== 1 ||
-    rule?.id !== "R-IDENTITY" ||
-    rule.required !== true ||
-    rule.onFailure !== "block" ||
-    !Number.isSafeInteger(rule.maxEvidenceAgeMs) ||
-    rule.maxEvidenceAgeMs < 0
-  ) {
-    throw new TypeError("Expected a scoped synthetic Approved Policy with one required, hard-blocking R-IDENTITY rule and an explicit evidence age limit.");
-  }
-  return rule;
 }
 
 function identityResult(
@@ -146,8 +119,16 @@ function identityResult(
 }
 
 export function createOfflineEvaluator(snapshot: FixtureSnapshot) {
-  return function evaluate(tradeIntent: TradeIntent, approvedPolicy: ApprovedPolicy) {
-    const rule = validate(tradeIntent, approvedPolicy);
+  return function evaluate(tradeIntent: TradeIntent, policy: ApprovedPolicy | undefined) {
+    validateIntent(tradeIntent);
+    const approvedPolicy = requireApprovedPolicy(policy);
+    if (
+      approvedPolicy.scope.network !== tradeIntent.network ||
+      approvedPolicy.scope.walletRef !== tradeIntent.walletRef
+    ) {
+      throw new TypeError("The Approved Policy scope must match the Trade Intent network and wallet.");
+    }
+    const [rule] = approvedPolicy.rules;
     const { candidate, evaluatedAt } = snapshot;
     const candidateTime = parseTimestamp(candidate.timestamp.value);
     const evaluationTime = parseTimestamp(evaluatedAt);
@@ -175,4 +156,12 @@ export function createOfflineEvaluator(snapshot: FixtureSnapshot) {
     const decisionRef = createHash("sha256").update(JSON.stringify([tradeIntent, decision])).digest("hex");
     return { decisionRef, ...decision };
   };
+}
+
+export function createOfflineActiveEvaluator(
+  snapshot: FixtureSnapshot,
+  getActivePolicy: () => ApprovedPolicy | undefined,
+) {
+  const evaluate = createOfflineEvaluator(snapshot);
+  return (tradeIntent: TradeIntent) => evaluate(tradeIntent, getActivePolicy());
 }

@@ -2,7 +2,7 @@
 
 Status: ready-for-agent
 
-Implementation status: **first offline identity slice**. See the [README](../../README.md#run-the-offline-tests) for observed scope and test commands. The tracker status does not mean the full application runs, all design decisions are settled, or real signing is authorized.
+Implementation status: **offline policy approval and identity evaluation**. See the [README](../../README.md#run-the-offline-tests) for observed scope and test commands. The tracker status does not mean the full application runs, all design decisions are settled, or real signing is authorized.
 
 Hackathon context: Long Tail (CoinGecko API x Superteam), **AI Agents** track. The original spec recorded a build window of 1–15 Dec 2026, closing at 23:59 UTC; see the repository's [track snapshot](../../docs/track-ai-agents-rules.md) for submission context. This spec owns intended behavior; the [architecture](../../docs/architecture.md) explains responsibilities and the [verification guide](../../docs/verification.md) maps requirements to proof.
 
