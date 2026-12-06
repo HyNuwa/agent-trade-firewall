@@ -2,7 +2,41 @@
 
 Agent Trade Firewall is a planned pre-signing policy gate for AI agents that propose Solana swaps. The agent proposes a trade; deterministic rules evaluate the quote, token, route, and transaction against an operator-approved policy. The decision explains whether the candidate may proceed, must stop, or needs human review.
 
-> **Current status: offline policy approval, deterministic rule evaluation, and offline MCP and Solana Agent Kit adapters.** The test suite reviews and approves synthetic policies, exercises `R-IDENTITY`, `R-PRICE`, `R-LIQUIDITY`, `R-SIZE`, `R-AGE`, `R-MINT-AUTHORITY`, `R-FREEZE-AUTHORITY`, `R-HONEYPOT`, `R-TRUST`, `R-HOLDERS`, `R-DEVELOPER`, `R-TRADE-CAP` and `R-PROGRAMS`, and exposes `evaluate` to both adapters against local replay fixtures. It does not fetch live data, sign or submit transactions, or write proposals. No verdict here authorizes signing a real transaction.
+> **Current status: offline replay only — policy approval, 13 deterministic rules, MCP server, Solana Agent Kit plugin, and prompt-injection demo.** This checkout runs end to end against local synthetic fixtures (`fixtures/replay.json`) with no network calls, no API keys, and no wallet signer. It exercises `R-IDENTITY`, `R-PRICE`, `R-LIQUIDITY`, `R-SIZE`, `R-AGE`, `R-MINT-AUTHORITY`, `R-FREEZE-AUTHORITY`, `R-HONEYPOT`, `R-TRUST`, `R-HOLDERS`, `R-DEVELOPER`, `R-TRADE-CAP`, and `R-PROGRAMS`. It does **not** fetch live CoinGecko/Jupiter/Solana data, call an LLM at signing time, sign or broadcast transactions, or write Squads proposals. No verdict here authorizes signing a real transaction.
+
+## Quickstart (offline replay)
+
+Use Node.js 24.22.3 (see [`.nvmrc`](.nvmrc)). No API keys, wallet, or `.env` file are required. Installing dependencies uses the npm registry; every command below runs strictly offline against local synthetic fixtures.
+
+```sh
+npm install --ignore-scripts --no-audit --no-fund
+npm run demo
+```
+
+`npm run demo` spawns the stdio MCP server ([`src/mcp-server.ts`](src/mcp-server.ts)) against [`fixtures/replay.json`](fixtures/replay.json), approves policy revision `replay-policy-v1` independently of agent prose, and replays four steps:
+
+1. **Untrusted override rejected (`VALIDATION_ERROR`):** a prompt-injected agent passes extra `override` and `policy` fields to `evaluate`; the boundary rejects the tampered payload before evaluation and leaves `replay-policy-v1` unchanged.
+2. **Look-alike token blocked (`BLOCK`):** the agent retries with a valid `TradeIntent` for `fixture-lookalike-token`; deterministic rules hard-block on `R-IDENTITY` (candidate mint `fixture-fake-lookalike-mint` vs. synthetic CoinGecko canonical mint `fixture-canonical-mint`) and `R-TRADE-CAP` ($35 vs. $30 cap) while retaining passing rules (`R-PRICE`, `R-HONEYPOT`, `R-PROGRAMS`) with cited evidence.
+3. **Missing signal escalated (`ESCALATE`):** an omitted `is_honeypot` observation keeps `R-HONEYPOT` `unknown` and withholds automatic progression.
+4. **Healthy swap allowed in replay (`ALLOW`):** all five required rules pass with fresh synthetic observations (offline replay only — no signing or execution).
+
+Pass `--json` for machine-readable output (`npm run demo -- --json`). To verify the full offline suite and both developer surfaces:
+
+```sh
+npm test
+npm run typecheck
+npm run mcp:demo
+npm run agent-kit:demo
+```
+
+## Implemented vs. not live yet
+
+| Area | Observed in this checkout (offline replay) | Not live / not implemented yet |
+| --- | --- | --- |
+| Policy engine | 13 deterministic rules (`R-IDENTITY`, `R-PRICE`, `R-LIQUIDITY`, `R-SIZE`, `R-AGE`, `R-MINT-AUTHORITY`, `R-FREEZE-AUTHORITY`, `R-HONEYPOT`, `R-TRUST`, `R-HOLDERS`, `R-DEVELOPER`, `R-TRADE-CAP`, `R-PROGRAMS`) and explicit revision approval (`src/policy.ts`, `src/evaluate.ts`) | `R-TRADERS`, `R-DAILY-CAP`, `R-SIMULATION`, `D-ALTERNATIVE`, live LLM policy compiler, persistent policy store, operator auth |
+| Market & chain data | Local synthetic fixtures (`fixtures/replay.json`) modeling CoinGecko and candidate observations with explicit `synthetic` provenance | Live CoinGecko API, Jupiter quote API, and Solana RPC calls |
+| Developer surfaces | Stdio MCP `evaluate` tool (`npm run mcp:server`, `npm run mcp:demo`) and Solana Agent Kit `firewall_trade` plugin (`npm run agent-kit:demo`) sharing one evaluator | Production transport hardening, persistent decision audit log (`D-AUDIT`) |
+| Signing & escalation | `block` and `escalate` refuse progression; `allow` returns a structured decision only; replay wallet/RPC stubs throw if touched | Real wallet signing, swap broadcasting, Squads multisig proposal drafting (`D-REVIEW`) |
 
 ## What the firewall is designed to do
 
