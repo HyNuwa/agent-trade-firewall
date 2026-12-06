@@ -54,6 +54,14 @@ export function evaluateReplayTrade(bundle: LoadedReplayBundle, input: unknown):
       },
     };
   }
+  if (snapshot.candidate.value !== intent.outputMint) {
+    return {
+      error: {
+        code: "VALIDATION_ERROR",
+        message: "The replay Swap Candidate Mint does not match the Trade Intent output Mint.",
+      },
+    };
+  }
 
   try {
     return createOfflineActiveEvaluator(snapshot, bundle.getActivePolicy)(intent);
