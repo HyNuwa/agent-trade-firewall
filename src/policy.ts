@@ -4,12 +4,17 @@ export type PriceRule = RequiredRule & Readonly<{ id: "R-PRICE"; maxDeviationBps
 export type LiquidityRule = RequiredRule & Readonly<{ id: "R-LIQUIDITY"; minReserveMicroUsd: number }>;
 export type SizeRule = RequiredRule & Readonly<{ id: "R-SIZE"; maxOrderBpsOfReserve: number }>;
 export type MarketRule = PriceRule | LiquidityRule | SizeRule;
+export type AgeRule = RequiredRule & Readonly<{ id: "R-AGE"; subject: "token" | "pool"; minAgeMs: number }>;
+export type SecurityRule = RequiredRule & Readonly<{
+  id: "R-MINT-AUTHORITY" | "R-FREEZE-AUTHORITY" | "R-HONEYPOT";
+}>;
+export type AdditionalRule = MarketRule | AgeRule | SecurityRule;
 
 export type DraftPolicy = Readonly<{
   schemaVersion: 1;
   revision: string;
   scope: Readonly<{ mode: "synthetic"; network: "solana"; walletRef: string }>;
-  rules: readonly [IdentityRule, ...MarketRule[]];
+  rules: readonly [IdentityRule, ...AdditionalRule[]];
 }>;
 
 declare const approval: unique symbol;
@@ -63,10 +68,12 @@ const marketThresholds = {
   "R-LIQUIDITY": { field: "minReserveMicroUsd", unit: "micro-USD" },
   "R-SIZE": { field: "maxOrderBpsOfReserve", unit: "basis points" },
 } as const;
-type MarketRuleId = keyof typeof marketThresholds;
+const optionalRuleIds = [
+  ...Object.keys(marketThresholds), "R-AGE", "R-MINT-AUTHORITY", "R-FREEZE-AUTHORITY", "R-HONEYPOT",
+];
 
-function isMarketRuleId(id: unknown): id is MarketRuleId {
-  return typeof id === "string" && Object.hasOwn(marketThresholds, id);
+function isAdditionalRuleId(id: unknown): id is AdditionalRule["id"] {
+  return typeof id === "string" && optionalRuleIds.includes(id);
 }
 
 function ruleEntry(rules: unknown[], index: number) {
@@ -81,15 +88,21 @@ function ruleEntry(rules: unknown[], index: number) {
 }
 
 function validateRule(value: unknown, path: string, id: "R-IDENTITY"): IdentityRule;
-function validateRule(value: unknown, path: string, id: MarketRuleId): MarketRule;
-function validateRule(value: unknown, path: string, id: "R-IDENTITY" | MarketRuleId) {
+function validateRule(value: unknown, path: string, id: AdditionalRule["id"]): AdditionalRule;
+function validateRule(value: unknown, path: string, id: "R-IDENTITY" | AdditionalRule["id"]) {
   const common = ["id", "required", "onFailure", "maxEvidenceAgeMs"] as const;
-  const threshold = id === "R-IDENTITY" ? undefined : marketThresholds[id];
-  const rule = fields(value, path, threshold ? [...common, threshold.field] : common);
+  const threshold = id === "R-PRICE" || id === "R-LIQUIDITY" || id === "R-SIZE" ? marketThresholds[id] : undefined;
+  const rule = fields(value, path, id === "R-AGE" ? [...common, "subject", "minAgeMs"]
+    : threshold ? [...common, threshold.field] : common);
   if (rule.required !== true) invalid(`${path}.required`, "expected true");
   if (rule.onFailure !== "block") invalid(`${path}.onFailure`, 'expected "block"');
   const maxEvidenceAgeMs = requireNonNegativeInteger(rule.maxEvidenceAgeMs, `${path}.maxEvidenceAgeMs`, "milliseconds");
   const base = { id, required: true, onFailure: "block", maxEvidenceAgeMs } as const;
+  if (id === "R-AGE") {
+    const { subject, minAgeMs } = rule;
+    if (subject !== "token" && subject !== "pool") invalid(`${path}.subject`, 'expected "token" or "pool"');
+    return Object.freeze({ ...base, subject, minAgeMs: requireNonNegativeInteger(minAgeMs, `${path}.minAgeMs`, "milliseconds") });
+  }
   if (!threshold) return Object.freeze(base);
   const limit = requireNonNegativeInteger(rule[threshold.field], `${path}.${threshold.field}`, threshold.unit);
   return Object.freeze({ ...base, [threshold.field]: limit });
@@ -108,15 +121,17 @@ export function validateDraftPolicy(input: unknown): DraftPolicy {
   const wallet = requireText(walletRef, "$.scope.walletRef");
 
   if (!Array.isArray(rules) || rules.length === 0 || Reflect.ownKeys(rules).length !== rules.length + 1) {
-    return invalid("$.rules", "expected exactly one R-IDENTITY rule, optionally followed by R-PRICE, R-LIQUIDITY, and R-SIZE rules at most once each");
+    return invalid("$.rules", "expected exactly one R-IDENTITY rule first, followed by optional rules at most once each");
   }
   const first = ruleEntry(rules, 0);
   if (first.id !== "R-IDENTITY") invalid(`${first.path}.id`, 'expected "R-IDENTITY"');
   const identity = validateRule(first.value, first.path, "R-IDENTITY");
   const configured = new Set<string>();
-  const marketRules = Array.from({ length: rules.length - 1 }, (_, offset) => {
+  const additionalRules = Array.from({ length: rules.length - 1 }, (_, offset) => {
     const { path, value, id } = ruleEntry(rules, offset + 1);
-    if (!isMarketRuleId(id)) return invalid(`${path}.id`, 'expected "R-PRICE", "R-LIQUIDITY", or "R-SIZE"');
+    if (!isAdditionalRuleId(id)) {
+      return invalid(`${path}.id`, `expected a supported optional rule: ${optionalRuleIds.join(", ")}`);
+    }
     if (configured.has(id)) invalid(`${path}.id`, `"${id}" is already configured; use one rule per ID`);
     configured.add(id);
     return validateRule(value, path, id);
@@ -126,7 +141,7 @@ export function validateDraftPolicy(input: unknown): DraftPolicy {
     schemaVersion: 1,
     revision: policyRevision,
     scope: Object.freeze({ mode: "synthetic", network: "solana", walletRef: wallet }),
-    rules: Object.freeze([identity, ...marketRules] as const),
+    rules: Object.freeze([identity, ...additionalRules] as const),
   });
 }
 

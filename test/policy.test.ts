@@ -22,7 +22,7 @@ test("Policy lifecycle (25): strict validation identifies malformed or unsupport
     [{ ...draft, scope: { ...draft.scope, mode: "live" } }, /\$\.scope\.mode: expected "synthetic"/],
     [{ ...draft, scope: { ...draft.scope, walletRef: null } }, /\$\.scope\.walletRef: expected a non-empty string/],
     [{ ...draft, rules: { 0: rule, length: 1 } }, /\$\.rules: expected exactly one/],
-    [{ ...draft, rules: [rule, rule] }, /\$\.rules\[1\]\.id: expected "R-PRICE", "R-LIQUIDITY", or "R-SIZE"/],
+    [{ ...draft, rules: [rule, rule] }, /\$\.rules\[1\]\.id: expected a supported optional rule/],
     [{ ...draft, rules: [{ ...rule, id: "R-POOL" }] }, /\$\.rules\[0\]\.id: expected "R-IDENTITY"/],
     [{ ...draft, rules: [{ ...rule, required: false }] }, /\$\.rules\[0\]\.required: expected true/],
     [{ ...draft, rules: [{ ...rule, onFailure: "escalate" }] }, /\$\.rules\[0\]\.onFailure: expected "block"/],
@@ -75,10 +75,36 @@ test("R-LIQUIDITY / R-SIZE (6–7): pool constraints require explicit thresholds
   }
   assert.throws(() => validateDraftPolicy(poolDraft({ ...size, minReserveMicroUsd: 0 })), /\$\.rules\[1\]\.minReserveMicroUsd: unsupported field/);
   assert.throws(() => validateDraftPolicy(poolDraft(size, liquidity, size)), /\$\.rules\[3\]\.id: "R-SIZE" is already configured/);
-  assert.throws(() => validateDraftPolicy(poolDraft({ ...size, id: "R-POOL" })), /\$\.rules\[1\]\.id: expected "R-PRICE", "R-LIQUIDITY", or "R-SIZE"/);
+  assert.throws(() => validateDraftPolicy(poolDraft({ ...size, id: "R-POOL" })), /\$\.rules\[1\]\.id: expected a supported optional rule/);
 
   const reviewed = validateDraftPolicy(poolDraft(size, liquidity));
   assert.deepEqual(reviewed.rules, [rule, size, liquidity]);
+  assert.ok(reviewed.rules.every(Object.isFrozen));
+});
+
+test("R-AGE / token security (8–10): policies require an explicit age subject and threshold, and one rule per ID", () => {
+  const { id: _, ...shared } = rule;
+  const age = { ...shared, id: "R-AGE", subject: "pool", minAgeMs: 0 };
+  const mint = { ...shared, id: "R-MINT-AUTHORITY" };
+  const freeze = { ...shared, id: "R-FREEZE-AUTHORITY" };
+  const honeypot = { ...shared, id: "R-HONEYPOT" };
+  const tokenDraft = (...rules: unknown[]) => ({ ...draft, rules: [rule, ...rules] });
+
+  const { subject, minAgeMs, ...withoutAgeFields } = age;
+  assert.throws(() => validateDraftPolicy(tokenDraft({ ...withoutAgeFields, minAgeMs })), /\.subject: required field is missing/);
+  assert.throws(() => validateDraftPolicy(tokenDraft({ ...withoutAgeFields, subject })), /\.minAgeMs: required field is missing/);
+  assert.throws(() => validateDraftPolicy(tokenDraft({ ...age, subject: "either" })), /\.subject: expected "token" or "pool"/);
+  for (const invalidAge of ["1000", -1, 0.5, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(
+      () => validateDraftPolicy(tokenDraft({ ...age, minAgeMs: invalidAge })),
+      /\.minAgeMs: expected a non-negative safe integer in milliseconds/,
+    );
+  }
+  assert.throws(() => validateDraftPolicy(tokenDraft(age, { ...age, subject: "token" })), /"R-AGE" is already configured/);
+  assert.throws(() => validateDraftPolicy(tokenDraft(mint, mint)), /"R-MINT-AUTHORITY" is already configured/);
+  assert.throws(() => validateDraftPolicy(tokenDraft({ ...honeypot, minAgeMs: 0 })), /\.minAgeMs: unsupported field/);
+  const reviewed = validateDraftPolicy(tokenDraft(age, mint, freeze, honeypot));
+  assert.deepEqual(reviewed.rules, [rule, age, mint, freeze, honeypot]);
   assert.ok(reviewed.rules.every(Object.isFrozen));
 });
 
