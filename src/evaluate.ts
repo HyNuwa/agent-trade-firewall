@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  isSolanaProgramId,
   isTokenMetricValue,
   requireApprovedPolicy,
   type AdditionalRule,
@@ -7,9 +8,11 @@ import {
   type ApprovedPolicy,
   type LiquidityRule,
   type PriceRule,
+  type ProgramsRule,
   type SecurityRule,
   type SizeRule,
   type TokenMetricRule,
+  type TradeCapRule,
 } from "./policy.ts";
 
 export type { ApprovedPolicy } from "./policy.ts";
@@ -92,6 +95,16 @@ type OrderValueEvidence = {
   provenance: "synthetic";
 } & UsdValue;
 
+type ProgramEvidence = {
+  subject: CandidateEvidence["subject"];
+  source: { provider: "fixture"; locator: string };
+  timestamp: { value: string; meaning: "programs-observed-at" };
+  provenance: "synthetic";
+} & (
+  | { status: "observed"; value: readonly string[]; unit: "solana-program-ids"; coverage: "complete" | "partial" }
+  | { status: "unavailable"; reason: string }
+);
+
 type TokenSubject = { network: "solana"; tokenAddress: string };
 type FixtureObservation<Value> = {
   provenance: "synthetic";
@@ -145,6 +158,7 @@ export type FixtureSnapshot = {
   route?: RouteEvidence | null;
   poolReserves?: readonly PoolReserveEvidence[];
   orderValue?: OrderValueEvidence | null;
+  programs?: ProgramEvidence | null;
   tokenCreation?: TokenCreationEvidence | null;
   poolCreations?: readonly PoolCreationEvidence[] | null;
   tokenSecurity?: { readonly [Field in SecurityField]?: TokenSecurityEvidence<Field> | null };
@@ -178,6 +192,12 @@ type SizeResult = {
   ruleId: "R-SIZE";
   explanation: string;
   observations: readonly (RouteEvidence | PoolReserveEvidence | OrderValueEvidence)[];
+} & RuleOutcome;
+
+type CandidateRuleResult<Id extends "R-TRADE-CAP" | "R-PROGRAMS", Evidence> = {
+  ruleId: Id;
+  explanation: string;
+  observations: readonly (CandidateEvidence | Evidence)[];
 } & RuleOutcome;
 
 type TokenRuleResult = {
@@ -451,8 +471,28 @@ function liquidityResult(snapshot: FixtureSnapshot, intent: TradeIntent, policy:
     : { ...base, status: "pass", explanation };
 }
 
+function candidateOrderValue(
+  { candidate, orderValue, evaluatedAt }: FixtureSnapshot,
+  intent: TradeIntent,
+  maxAgeMs: number,
+) {
+  if (!orderValue) return { issue: "The synthetic order valuation is missing." };
+  const { subject } = orderValue;
+  if (subject?.network !== intent.network || subject.candidateRef !== candidate.subject.candidateRef ||
+    subject.inputMint !== intent.inputMint || subject.inputAmountAtomic !== intent.amount.value) {
+    return { issue: "The order valuation does not match the candidate, input mint, and input amount." };
+  }
+  if (orderValue.provenance !== "synthetic" || orderValue.source?.provider !== "fixture" ||
+    !hasText(orderValue.source.locator) || orderValue.timestamp?.meaning !== "order-valued-at") {
+    return { issue: "The order valuation lacks synthetic source or valuation time metadata." };
+  }
+  const issue = usdIssue(orderValue, "order valuation", parseTimestamp(evaluatedAt), maxAgeMs, /^[1-9]\d*$/);
+  if (issue || orderValue.status !== "observed") return { issue: issue ?? "The order valuation must be observed." };
+  return { value: orderValue.value };
+}
+
 function sizeResult(snapshot: FixtureSnapshot, intent: TradeIntent, policy: SizeRule): SizeResult {
-  const { candidate, orderValue, evaluatedAt } = snapshot;
+  const { orderValue } = snapshot;
   const routed = routedPool(snapshot, intent, policy.maxEvidenceAgeMs);
   const observations = orderValue ? [...routed.observations, orderValue] : routed.observations;
   const base = { ruleId: "R-SIZE", observations } as const;
@@ -464,25 +504,79 @@ function sizeResult(snapshot: FixtureSnapshot, intent: TradeIntent, policy: Size
   });
 
   if ("issue" in routed) return unknown(routed.issue);
-  if (!orderValue) return unknown("The synthetic order valuation is missing.");
-  const { subject } = orderValue;
-  if (subject?.network !== intent.network || subject.candidateRef !== candidate.subject.candidateRef ||
-    subject.inputMint !== intent.inputMint || subject.inputAmountAtomic !== intent.amount.value) {
-    return unknown("The order valuation does not match the candidate, input mint, and input amount.");
-  }
-  if (orderValue.provenance !== "synthetic" || orderValue.source?.provider !== "fixture" ||
-    !hasText(orderValue.source.locator) || orderValue.timestamp?.meaning !== "order-valued-at") {
-    return unknown("The order valuation lacks synthetic source or valuation time metadata.");
-  }
-  const issue = usdIssue(orderValue, "order valuation", parseTimestamp(evaluatedAt), policy.maxEvidenceAgeMs, /^[1-9]\d*$/);
-  if (issue || orderValue.status !== "observed") return unknown(issue ?? "The order valuation must be observed.");
+  const valuation = candidateOrderValue(snapshot, intent, policy.maxEvidenceAgeMs);
+  if (valuation.issue !== undefined) return unknown(valuation.issue);
 
   // O-02 test-only: order value over reserve in basis points, both in micro-USD, with no price impact model.
-  const exceedsMaximum = BigInt(orderValue.value) * 10_000n > BigInt(routed.reserve.value) * BigInt(policy.maxOrderBpsOfReserve);
-  const explanation = `Order value ${orderValue.value} micro-USD against CoinGecko reserve ${routed.reserve.value} micro-USD for routed pool ${routed.pool} ${exceedsMaximum ? "exceeds" : "is within"} the approved maximum of ${policy.maxOrderBpsOfReserve} bps of reserve.`;
+  const exceedsMaximum = BigInt(valuation.value) * 10_000n > BigInt(routed.reserve.value) * BigInt(policy.maxOrderBpsOfReserve);
+  const explanation = `Order value ${valuation.value} micro-USD against CoinGecko reserve ${routed.reserve.value} micro-USD for routed pool ${routed.pool} ${exceedsMaximum ? "exceeds" : "is within"} the approved maximum of ${policy.maxOrderBpsOfReserve} bps of reserve.`;
   return exceedsMaximum
     ? { ...base, status: "fail", severity: "hard", explanation }
     : { ...base, status: "pass", explanation };
+}
+
+function tradeCapResult(
+  snapshot: FixtureSnapshot, intent: TradeIntent, rule: TradeCapRule,
+): CandidateRuleResult<"R-TRADE-CAP", OrderValueEvidence> {
+  const { candidate, orderValue } = snapshot;
+  const base = { ruleId: rule.id, observations: orderValue ? [candidate, orderValue] : [candidate] };
+  const valuation = candidateOrderValue(snapshot, intent, rule.maxEvidenceAgeMs);
+  if (valuation.issue !== undefined) {
+    return {
+      ...base, status: "unknown", missingEvidence: valuation.issue,
+      explanation: `Cannot check the approved per-trade cap of ${rule.maxSpendMicroUsd} micro-USD: ${valuation.issue}`,
+    };
+  }
+  const exceedsMaximum = BigInt(valuation.value) > BigInt(rule.maxSpendMicroUsd);
+  const explanation = `Candidate spend of ${valuation.value} micro-USD ${exceedsMaximum ? "exceeds" : "is within"} the approved per-trade cap of ${rule.maxSpendMicroUsd} micro-USD.`;
+  return exceedsMaximum
+    ? { ...base, status: "fail", severity: "hard", explanation }
+    : { ...base, status: "pass", explanation };
+}
+
+function programsResult(
+  { candidate, programs, evaluatedAt }: FixtureSnapshot, rule: ProgramsRule,
+): CandidateRuleResult<"R-PROGRAMS", ProgramEvidence> {
+  const base = { ruleId: rule.id, observations: programs ? [candidate, programs] : [candidate] };
+  const allowlist = rule.allowedProgramIds.length ? rule.allowedProgramIds.join(", ") : "(empty)";
+  const unknown = (reason: string): CandidateRuleResult<"R-PROGRAMS", ProgramEvidence> => ({
+    ...base, status: "unknown", missingEvidence: reason,
+    explanation: `Cannot verify candidate programs against the approved allowlist [${allowlist}]: ${reason}`,
+  });
+  if (!programs) return unknown("No synthetic transaction program observation was supplied.");
+  if (programs.subject?.network !== candidate.subject.network ||
+    programs.subject.candidateRef !== candidate.subject.candidateRef) {
+    return unknown("The transaction program observation does not match the candidate network and reference.");
+  }
+  if (programs.provenance !== "synthetic" || programs.source?.provider !== "fixture" ||
+    !hasText(programs.source.locator) || programs.timestamp?.meaning !== "programs-observed-at") {
+    return unknown("The transaction program observation lacks synthetic source or observation time metadata.");
+  }
+  if (!hasText(programs.timestamp.value) || !isFresh(programs.timestamp.value, parseTimestamp(evaluatedAt), rule.maxEvidenceAgeMs)) {
+    return unknown("The transaction program observation has an invalid, future, or stale timestamp.");
+  }
+  if (programs.status === "unavailable") {
+    return unknown(hasText(programs.reason) ? programs.reason : "The candidate's transaction programs are unavailable.");
+  }
+  if (programs.status !== "observed" || programs.unit !== "solana-program-ids" ||
+    (programs.coverage !== "complete" && programs.coverage !== "partial") ||
+    !Array.isArray(programs.value) || ![...programs.value].every(isSolanaProgramId)) {
+    return unknown("The transaction program observation must contain Solana program IDs and explicit coverage.");
+  }
+  const disallowed = programs.value.filter((id) => !rule.allowedProgramIds.includes(id));
+  if (disallowed.length) {
+    return {
+      ...base, status: "fail", severity: "hard",
+      explanation: `Candidate program IDs ${disallowed.join(", ")} are outside the approved allowlist [${allowlist}].`,
+    };
+  }
+  if (programs.coverage !== "complete" || programs.value.length === 0) {
+    return unknown("The candidate's transaction program set is empty or incomplete.");
+  }
+  return {
+    ...base, status: "pass",
+    explanation: `All candidate program IDs [${programs.value.join(", ")}] are in the approved allowlist [${allowlist}].`,
+  };
 }
 
 function fixtureObservationIssue(evidence: FixtureObservation<unknown>, evaluationTime: number, maxAgeMs: number): string | undefined {
@@ -624,6 +718,8 @@ function additionalRuleResult(snapshot: FixtureSnapshot, intent: TradeIntent, ru
     case "R-PRICE": return priceResult(snapshot, intent, rule);
     case "R-LIQUIDITY": return liquidityResult(snapshot, intent, rule);
     case "R-SIZE": return sizeResult(snapshot, intent, rule);
+    case "R-TRADE-CAP": return tradeCapResult(snapshot, intent, rule);
+    case "R-PROGRAMS": return programsResult(snapshot, rule);
     case "R-AGE": return ageResult(snapshot, intent, rule);
     case "R-MINT-AUTHORITY":
     case "R-FREEZE-AUTHORITY":

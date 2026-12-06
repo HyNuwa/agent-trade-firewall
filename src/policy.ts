@@ -3,6 +3,8 @@ type IdentityRule = RequiredRule & Readonly<{ id: "R-IDENTITY" }>;
 export type PriceRule = RequiredRule & Readonly<{ id: "R-PRICE"; maxDeviationBps: number }>;
 export type LiquidityRule = RequiredRule & Readonly<{ id: "R-LIQUIDITY"; minReserveMicroUsd: number }>;
 export type SizeRule = RequiredRule & Readonly<{ id: "R-SIZE"; maxOrderBpsOfReserve: number }>;
+export type TradeCapRule = RequiredRule & Readonly<{ id: "R-TRADE-CAP"; maxSpendMicroUsd: number }>;
+export type ProgramsRule = RequiredRule & Readonly<{ id: "R-PROGRAMS"; allowedProgramIds: readonly string[] }>;
 export type MarketRule = PriceRule | LiquidityRule | SizeRule;
 export type AgeRule = RequiredRule & Readonly<{ id: "R-AGE"; subject: "token" | "pool"; minAgeMs: number }>;
 export type SecurityRule = RequiredRule & Readonly<{
@@ -13,7 +15,7 @@ export type TokenMetricRule = RequiredRule & (
   | Readonly<{ id: "R-HOLDERS"; maxTop10HolderPercentage: number }>
   | Readonly<{ id: "R-DEVELOPER"; maxDeveloperHoldingPercentage: number }>
 );
-export type AdditionalRule = MarketRule | AgeRule | SecurityRule | TokenMetricRule;
+export type AdditionalRule = MarketRule | AgeRule | SecurityRule | TokenMetricRule | TradeCapRule | ProgramsRule;
 
 export type DraftPolicy = Readonly<{
   schemaVersion: 1;
@@ -68,10 +70,11 @@ function requireNonNegativeInteger(value: unknown, path: string, unit: string): 
   return value;
 }
 
-const marketThresholds = {
+const integerThresholds = {
   "R-PRICE": { field: "maxDeviationBps", unit: "basis points" },
   "R-LIQUIDITY": { field: "minReserveMicroUsd", unit: "micro-USD" },
   "R-SIZE": { field: "maxOrderBpsOfReserve", unit: "basis points" },
+  "R-TRADE-CAP": { field: "maxSpendMicroUsd", unit: "micro-USD" },
 } as const;
 const tokenMetricThresholds = {
   "R-TRUST": "minTrustScore",
@@ -79,9 +82,33 @@ const tokenMetricThresholds = {
   "R-DEVELOPER": "maxDeveloperHoldingPercentage",
 } as const;
 const optionalRuleIds = [
-  ...Object.keys(marketThresholds), "R-AGE", "R-MINT-AUTHORITY", "R-FREEZE-AUTHORITY", "R-HONEYPOT",
-  ...Object.keys(tokenMetricThresholds),
+  ...Object.keys(integerThresholds), "R-AGE", "R-MINT-AUTHORITY", "R-FREEZE-AUTHORITY", "R-HONEYPOT",
+  ...Object.keys(tokenMetricThresholds), "R-PROGRAMS",
 ];
+
+const base58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+
+export function isSolanaProgramId(value: unknown): value is string {
+  if (typeof value !== "string" || value.length < 32 || value.length > 44 || /[^1-9A-HJ-NP-Za-km-z]/.test(value)) return false;
+  let decoded = 0n;
+  for (const digit of value) decoded = decoded * 58n + BigInt(base58.indexOf(digit));
+  const leadingZeros = value.match(/^1*/)?.[0].length ?? 0;
+  const bytes = decoded === 0n ? 0 : Math.ceil(decoded.toString(16).length / 2);
+  return leadingZeros + bytes === 32;
+}
+
+function requireProgramIds(value: unknown, path: string): readonly string[] {
+  if (!Array.isArray(value) || Reflect.ownKeys(value).length !== value.length + 1) {
+    return invalid(path, "expected an explicit list of Solana program IDs");
+  }
+  return Object.freeze(Array.from({ length: value.length }, (_, index) => {
+    const entry = Object.getOwnPropertyDescriptor(value, String(index));
+    if (!entry?.enumerable || !("value" in entry) || !isSolanaProgramId(entry.value)) {
+      return invalid(`${path}[${index}]`, "expected a base58-encoded 32-byte Solana program ID");
+    }
+    return entry.value;
+  }));
+}
 
 export function isTokenMetricValue(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 100;
@@ -106,14 +133,19 @@ function validateRule(value: unknown, path: string, id: "R-IDENTITY"): IdentityR
 function validateRule(value: unknown, path: string, id: AdditionalRule["id"]): AdditionalRule;
 function validateRule(value: unknown, path: string, id: "R-IDENTITY" | AdditionalRule["id"]) {
   const common = ["id", "required", "onFailure", "maxEvidenceAgeMs"] as const;
-  const threshold = id === "R-PRICE" || id === "R-LIQUIDITY" || id === "R-SIZE" ? marketThresholds[id] : undefined;
+  const threshold = id === "R-PRICE" || id === "R-LIQUIDITY" || id === "R-SIZE" || id === "R-TRADE-CAP"
+    ? integerThresholds[id] : undefined;
   const metricField = id === "R-TRUST" || id === "R-HOLDERS" || id === "R-DEVELOPER" ? tokenMetricThresholds[id] : undefined;
   const rule = fields(value, path, id === "R-AGE" ? [...common, "subject", "minAgeMs"]
+    : id === "R-PROGRAMS" ? [...common, "allowedProgramIds"]
     : threshold ? [...common, threshold.field] : metricField ? [...common, metricField] : common);
   if (rule.required !== true) invalid(`${path}.required`, "expected true");
   if (rule.onFailure !== "block") invalid(`${path}.onFailure`, 'expected "block"');
   const maxEvidenceAgeMs = requireNonNegativeInteger(rule.maxEvidenceAgeMs, `${path}.maxEvidenceAgeMs`, "milliseconds");
   const base = { id, required: true, onFailure: "block", maxEvidenceAgeMs } as const;
+  if (id === "R-PROGRAMS") {
+    return Object.freeze({ ...base, allowedProgramIds: requireProgramIds(rule.allowedProgramIds, `${path}.allowedProgramIds`) });
+  }
   if (id === "R-AGE") {
     const { subject, minAgeMs } = rule;
     if (subject !== "token" && subject !== "pool") invalid(`${path}.subject`, 'expected "token" or "pool"');
