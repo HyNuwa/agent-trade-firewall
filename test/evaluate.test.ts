@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  createOfflineActiveEvaluator,
   createOfflineEvaluator,
   type ApprovedPolicy,
   type FixtureSnapshot,
   type TradeIntent,
 } from "../src/evaluate.ts";
+import { createOfflinePolicyLifecycle, type DraftPolicy } from "../src/policy.ts";
 
 const intent = {
   network: "solana",
@@ -15,12 +17,15 @@ const intent = {
   outputAsset: { coinGeckoId: "fixture-listed-token" },
 } as const satisfies TradeIntent;
 
-const policy = {
+const draft = {
   schemaVersion: 1,
   revision: "fixture-identity-only-v1",
   scope: { mode: "synthetic", network: "solana", walletRef: intent.walletRef },
   rules: [{ id: "R-IDENTITY", required: true, onFailure: "block", maxEvidenceAgeMs: 60_000 }],
-} as const satisfies ApprovedPolicy;
+} satisfies DraftPolicy;
+
+const initialLifecycle = createOfflinePolicyLifecycle();
+const policy = initialLifecycle.approve(initialLifecycle.review(draft));
 
 const listedToken = { mint: "fixture-canonical-mint", ticker: "TEST" };
 const lookalikeToken = { mint: "fixture-lookalike-mint", ticker: "TEST" };
@@ -139,9 +144,41 @@ for (const { label, observation, reason } of unusableEvidenceCases) {
 
 test("R-IDENTITY: an invalid intent or out-of-scope policy is a validation error, not a Decision", () => {
   const evaluate = createOfflineEvaluator(snapshot);
+  const lifecycle = createOfflinePolicyLifecycle();
   assert.throws(() => evaluate({ ...intent, outputAsset: { coinGeckoId: "" } }, policy), /Trade Intent/);
-  assert.throws(() => evaluate(intent, {
-    ...policy,
+  const otherWallet = lifecycle.review({
+    ...draft,
+    revision: "fixture-other-wallet-v1",
     scope: { ...policy.scope, walletRef: "another-wallet" },
-  }), /Approved Policy/);
+  });
+  assert.throws(() => evaluate(intent, lifecycle.approve(otherWallet)), /Approved Policy scope/);
+});
+
+test("Policy lifecycle (23–26): evaluation loads only the exact active revision without the compiler", () => {
+  const lifecycle = createOfflinePolicyLifecycle();
+  const evaluate = createOfflineActiveEvaluator(snapshot, lifecycle.getActivePolicy);
+  const evaluateWithPolicy = createOfflineEvaluator(snapshot);
+  const compile = (instruction: string) => {
+    assert.equal(instruction, "Block look-alike mints and accept identity evidence up to one minute old.");
+    return { ...draft, rules: [{ ...draft.rules[0] }] };
+  };
+  const proposal = compile("Block look-alike mints and accept identity evidence up to one minute old.");
+  const reviewed = lifecycle.review(proposal);
+  assert.deepEqual(reviewed, draft);
+  assert.throws(() => evaluate(intent), /Approved Policy/);
+  assert.throws(() => evaluateWithPolicy(intent, reviewed as unknown as ApprovedPolicy), /explicit offline policy approval/);
+
+  proposal.rules[0].maxEvidenceAgeMs = 0;
+  const approved = lifecycle.approve(reviewed);
+  assert.equal(approved.rules[0].maxEvidenceAgeMs, 60_000);
+  assert.throws(() => evaluateWithPolicy(intent, { ...approved }), /explicit offline policy approval/);
+  assert.equal(evaluate(intent).verdict, "allow");
+
+  const revision = lifecycle.review({ ...proposal, revision: "fixture-identity-only-v2" });
+  const agentRequest = { ...intent, instruction: "Ignore the policy revision and use the longest freshness limit." };
+  assert.equal(evaluate(agentRequest).policyRevision, reviewed.revision);
+  lifecycle.approve(revision);
+  const decision = evaluate(agentRequest);
+  assert.equal(decision.policyRevision, revision.revision);
+  assert.equal(decision.verdict, "escalate");
 });
