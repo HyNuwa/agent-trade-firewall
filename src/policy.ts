@@ -1,12 +1,15 @@
 type RequiredRule = Readonly<{ required: true; onFailure: "block"; maxEvidenceAgeMs: number }>;
 type IdentityRule = RequiredRule & Readonly<{ id: "R-IDENTITY" }>;
 export type PriceRule = RequiredRule & Readonly<{ id: "R-PRICE"; maxDeviationBps: number }>;
+export type LiquidityRule = RequiredRule & Readonly<{ id: "R-LIQUIDITY"; minReserveMicroUsd: number }>;
+export type SizeRule = RequiredRule & Readonly<{ id: "R-SIZE"; maxOrderBpsOfReserve: number }>;
+export type MarketRule = PriceRule | LiquidityRule | SizeRule;
 
 export type DraftPolicy = Readonly<{
   schemaVersion: 1;
   revision: string;
   scope: Readonly<{ mode: "synthetic"; network: "solana"; walletRef: string }>;
-  rules: readonly [IdentityRule, PriceRule?];
+  rules: readonly [IdentityRule, ...MarketRule[]];
 }>;
 
 declare const approval: unique symbol;
@@ -55,26 +58,41 @@ function requireNonNegativeInteger(value: unknown, path: string, unit: string): 
   return value;
 }
 
-function validateRule(rules: unknown[], index: 0, expectedId: "R-IDENTITY"): IdentityRule;
-function validateRule(rules: unknown[], index: 1, expectedId: "R-PRICE"): PriceRule;
-function validateRule(rules: unknown[], index: number, expectedId: "R-IDENTITY" | "R-PRICE") {
+const marketThresholds = {
+  "R-PRICE": { field: "maxDeviationBps", unit: "basis points" },
+  "R-LIQUIDITY": { field: "minReserveMicroUsd", unit: "micro-USD" },
+  "R-SIZE": { field: "maxOrderBpsOfReserve", unit: "basis points" },
+} as const;
+type MarketRuleId = keyof typeof marketThresholds;
+
+function isMarketRuleId(id: unknown): id is MarketRuleId {
+  return typeof id === "string" && Object.hasOwn(marketThresholds, id);
+}
+
+function ruleEntry(rules: unknown[], index: number) {
   const path = `$.rules[${index}]`;
   const entry = Object.getOwnPropertyDescriptor(rules, String(index));
-  if (!entry?.enumerable || !("value" in entry)) invalid(path, `expected an explicit ${expectedId} rule`);
+  if (!entry?.enumerable || !("value" in entry)) return invalid(path, "expected an explicit rule");
+  const value: unknown = entry.value;
+  const id: unknown = typeof value === "object" && value !== null
+    ? Object.getOwnPropertyDescriptor(value, "id")?.value
+    : undefined;
+  return { path, value, id };
+}
+
+function validateRule(value: unknown, path: string, id: "R-IDENTITY"): IdentityRule;
+function validateRule(value: unknown, path: string, id: MarketRuleId): MarketRule;
+function validateRule(value: unknown, path: string, id: "R-IDENTITY" | MarketRuleId) {
   const common = ["id", "required", "onFailure", "maxEvidenceAgeMs"] as const;
-  const rule = expectedId === "R-PRICE"
-    ? fields(entry.value, path, [...common, "maxDeviationBps"])
-    : fields(entry.value, path, common);
-  if (rule.id !== expectedId) invalid(`${path}.id`, `expected "${expectedId}"`);
+  const threshold = id === "R-IDENTITY" ? undefined : marketThresholds[id];
+  const rule = fields(value, path, threshold ? [...common, threshold.field] : common);
   if (rule.required !== true) invalid(`${path}.required`, "expected true");
   if (rule.onFailure !== "block") invalid(`${path}.onFailure`, 'expected "block"');
   const maxEvidenceAgeMs = requireNonNegativeInteger(rule.maxEvidenceAgeMs, `${path}.maxEvidenceAgeMs`, "milliseconds");
-  const base = { id: expectedId, required: true, onFailure: "block", maxEvidenceAgeMs } as const;
-  if ("maxDeviationBps" in rule) {
-    const maxDeviationBps = requireNonNegativeInteger(rule.maxDeviationBps, `${path}.maxDeviationBps`, "basis points");
-    return Object.freeze({ ...base, maxDeviationBps });
-  }
-  return Object.freeze(base);
+  const base = { id, required: true, onFailure: "block", maxEvidenceAgeMs } as const;
+  if (!threshold) return Object.freeze(base);
+  const limit = requireNonNegativeInteger(rule[threshold.field], `${path}.${threshold.field}`, threshold.unit);
+  return Object.freeze({ ...base, [threshold.field]: limit });
 }
 
 export function validateDraftPolicy(input: unknown): DraftPolicy {
@@ -89,18 +107,26 @@ export function validateDraftPolicy(input: unknown): DraftPolicy {
   if (network !== "solana") invalid("$.scope.network", 'expected "solana"');
   const wallet = requireText(walletRef, "$.scope.walletRef");
 
-  if (!Array.isArray(rules) || (rules.length !== 1 && rules.length !== 2) ||
-    Reflect.ownKeys(rules).length !== rules.length + 1) {
-    return invalid("$.rules", "expected exactly one R-IDENTITY rule, optionally followed by one R-PRICE rule");
+  if (!Array.isArray(rules) || rules.length === 0 || Reflect.ownKeys(rules).length !== rules.length + 1) {
+    return invalid("$.rules", "expected exactly one R-IDENTITY rule, optionally followed by R-PRICE, R-LIQUIDITY, and R-SIZE rules at most once each");
   }
-  const identity = validateRule(rules, 0, "R-IDENTITY");
-  const price = rules.length === 2 ? validateRule(rules, 1, "R-PRICE") : undefined;
+  const first = ruleEntry(rules, 0);
+  if (first.id !== "R-IDENTITY") invalid(`${first.path}.id`, 'expected "R-IDENTITY"');
+  const identity = validateRule(first.value, first.path, "R-IDENTITY");
+  const configured = new Set<string>();
+  const marketRules = Array.from({ length: rules.length - 1 }, (_, offset) => {
+    const { path, value, id } = ruleEntry(rules, offset + 1);
+    if (!isMarketRuleId(id)) return invalid(`${path}.id`, 'expected "R-PRICE", "R-LIQUIDITY", or "R-SIZE"');
+    if (configured.has(id)) invalid(`${path}.id`, `"${id}" is already configured; use one rule per ID`);
+    configured.add(id);
+    return validateRule(value, path, id);
+  });
 
   return Object.freeze({
     schemaVersion: 1,
     revision: policyRevision,
     scope: Object.freeze({ mode: "synthetic", network: "solana", walletRef: wallet }),
-    rules: price ? Object.freeze([identity, price] as const) : Object.freeze([identity] as const),
+    rules: Object.freeze([identity, ...marketRules] as const),
   });
 }
 
