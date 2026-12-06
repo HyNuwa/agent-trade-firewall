@@ -174,9 +174,24 @@ test("R-LIQUIDITY / R-SIZE (6–7, 15): a routed pool without a matched reserve 
   assert.equal(decision.verdict, "escalate");
   for (const result of decision.ruleResults.slice(1)) {
     assert.equal(result.status, "unknown");
-    assert.match(result.missingEvidence, /No CoinGecko reserve observation matches routed pool fixture-routed-pool; absence is not a zero reserve/);
+    assert.match(result.missingEvidence, /No CoinGecko reserve observation for the candidate token matches routed pool fixture-routed-pool; absence is not a zero reserve/);
     assert.ok(!result.observations.some((observation) => observation === unrelatedDeepPool));
   }
+});
+
+test("R-LIQUIDITY (7): the routed pool seen from the input token's pools query does not shadow the candidate token's reserve", () => {
+  const inputTokenView = {
+    ...reserve,
+    subject: { ...reserve.subject, tokenAddress: intent.inputMint },
+    source: { ...reserve.source, locator: `/onchain/networks/solana/tokens/${intent.inputMint}/pools` },
+  } as const;
+  const decision = createOfflineEvaluator({ ...snapshot, poolReserves: [inputTokenView, reserve] })(
+    intent,
+    approve({ minReserveMicroUsd: 50_000_000_001 }),
+  );
+  assert.equal(decision.verdict, "block");
+  assert.equal(decision.ruleResults[1]?.status, "fail");
+  assert.deepEqual(decision.ruleResults[1]?.observations, [route, reserve]);
 });
 
 test("R-LIQUIDITY / R-SIZE (6–7): unattributable routes and unusable reserves retain their evidence and escalate", () => {
@@ -192,7 +207,8 @@ test("R-LIQUIDITY / R-SIZE (6–7): unattributable routes and unusable reserves 
     [{ poolReserves: [{ ...reserve, value: "50000.5" }] }, /pool reserve must be an integer amount of micro-USD/, ["route", "reserve"]],
     [{ poolReserves: [{ ...reserve, unit: "usd" }] }, /pool reserve must be an integer amount of micro-USD/, ["route", "reserve"]],
     [{ poolReserves: [{ ...reserve, timestamp: { ...reserve.timestamp, value: "2026-12-05T23:59:09.999Z" } }] }, /pool reserve.*stale/i, ["route", "reserve"]],
-    [{ poolReserves: [{ ...reserve, subject: { ...reserve.subject, tokenAddress: "other-mint" } }] }, /does not come from the candidate token's CoinGecko pools query/, ["route", "reserve"]],
+    [{ poolReserves: [{ ...reserve, source: { ...reserve.source, locator: "/onchain/networks/solana/tokens/other-mint/pools" } }] }, /does not come from the candidate token's CoinGecko pools query/, ["route", "reserve"]],
+    [{ poolReserves: [{ ...reserve, subject: { ...reserve.subject, tokenAddress: "other-mint" } }] }, /No CoinGecko reserve observation for the candidate token matches/, ["route"]],
   ] as const;
   const policy = approve({ minReserveMicroUsd: 0, maxOrderBpsOfReserve: 10_000 });
   for (const [override, reason, cited] of cases) {

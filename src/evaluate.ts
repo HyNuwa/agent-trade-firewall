@@ -339,17 +339,18 @@ function routedPool(snapshot: FixtureSnapshot, intent: TradeIntent, maxAgeMs: nu
   }
 
   const [pool] = route.value;
-  const matches = poolReserves.filter((reserve) =>
-    reserve.subject?.network === intent.network && reserve.subject.poolAddress === pool);
+  // The same pool also appears in other tokens' pools queries; only the candidate token's query is evidence here.
+  const matches = poolReserves.filter((reserve) => reserve.subject?.network === intent.network &&
+    reserve.subject.poolAddress === pool && reserve.subject.tokenAddress === candidate.value);
   if (matches.length === 0) {
-    return routeOnly(`No CoinGecko reserve observation matches routed pool ${pool}; absence is not a zero reserve.`);
+    return routeOnly(`No CoinGecko reserve observation for the candidate token matches routed pool ${pool}; absence is not a zero reserve.`);
   }
   if (matches.length > 1) {
     return { issue: `Multiple CoinGecko reserve observations match routed pool ${pool}.`, observations: [route, ...matches] };
   }
   const [reserve] = matches;
   const withReserve = (issue: string) => ({ issue, observations: [route, reserve] });
-  if (reserve.subject.tokenAddress !== candidate.value || reserve.source?.provider !== "CoinGecko" ||
+  if (reserve.source?.provider !== "CoinGecko" ||
     reserve.source.locator !== `/onchain/networks/solana/tokens/${encodeURIComponent(candidate.value)}/pools` ||
     reserve.source.field !== "reserve_in_usd") {
     return withReserve(`The reserve for pool ${pool} does not come from the candidate token's CoinGecko pools query.`);
