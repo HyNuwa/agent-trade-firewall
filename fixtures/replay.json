@@ -56,6 +56,7 @@
         "network": "solana",
         "walletRef": "replay-wallet",
         "inputMint": "replay-input-usdc",
+        "outputMint": "fixture-healthy-mint",
         "amount": {
           "value": "25000000",
           "unit": "atomic"
@@ -217,6 +218,7 @@
         "network": "solana",
         "walletRef": "replay-wallet",
         "inputMint": "replay-input-usdc",
+        "outputMint": "fixture-fake-lookalike-mint",
         "amount": {
           "value": "35000000",
           "unit": "atomic"
@@ -378,6 +380,7 @@
         "network": "solana",
         "walletRef": "replay-wallet",
         "inputMint": "replay-input-usdc",
+        "outputMint": "fixture-unverified-mint",
         "amount": {
           "value": "20000000",
           "unit": "atomic"

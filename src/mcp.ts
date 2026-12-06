@@ -4,6 +4,8 @@ import { z } from "zod";
 import { evaluateReplayTrade, type ReplayEvaluationError } from "./replay-evaluate.ts";
 import { type LoadedReplayBundle } from "./replay.ts";
 
+const decisionModes = ["live", "recorded", "offline-synthetic"] as const;
+
 const ruleResultSchema = z.object({
   ruleId: z.string(),
   status: z.enum(["pass", "fail", "unknown"]),
@@ -15,7 +17,7 @@ const ruleResultSchema = z.object({
 
 export const evaluateOutputSchema = z.object({
   decisionRef: z.string(),
-  mode: z.literal("offline-synthetic"),
+  mode: z.enum(decisionModes),
   policyRevision: z.string(),
   candidateRef: z.string(),
   evaluatedAt: z.string(),
@@ -26,11 +28,12 @@ export const evaluateOutputSchema = z.object({
 const evaluateInputJsonSchema = {
   type: "object",
   additionalProperties: false,
-  required: ["network", "walletRef", "inputMint", "amount", "outputAsset"],
+  required: ["network", "walletRef", "inputMint", "outputMint", "amount", "outputAsset"],
   properties: {
     network: { type: "string", const: "solana" },
     walletRef: { type: "string", minLength: 1 },
     inputMint: { type: "string", minLength: 1 },
+    outputMint: { type: "string", minLength: 1 },
     amount: {
       type: "object",
       additionalProperties: false,
@@ -43,7 +46,6 @@ const evaluateInputJsonSchema = {
     outputAsset: {
       type: "object",
       additionalProperties: false,
-      required: ["coinGeckoId"],
       properties: {
         coinGeckoId: { type: "string", minLength: 1 },
       },
@@ -56,7 +58,7 @@ const evaluateOutputJsonSchema = {
   required: ["decisionRef", "mode", "policyRevision", "candidateRef", "evaluatedAt", "verdict", "ruleResults"],
   properties: {
     decisionRef: { type: "string" },
-    mode: { type: "string", const: "offline-synthetic" },
+    mode: { type: "string", enum: decisionModes },
     policyRevision: { type: "string" },
     candidateRef: { type: "string" },
     evaluatedAt: { type: "string" },

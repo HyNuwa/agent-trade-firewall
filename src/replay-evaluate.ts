@@ -12,6 +12,7 @@ export const evaluateInputSchema = z
     network: z.literal("solana"),
     walletRef: nonEmptyTrimmed,
     inputMint: nonEmptyTrimmed,
+    outputMint: nonEmptyTrimmed,
     amount: z
       .object({
         value: z.string().regex(/^[1-9]\d*$/, "expected a positive integer string"),
@@ -20,7 +21,7 @@ export const evaluateInputSchema = z
       .strict(),
     outputAsset: z
       .object({
-        coinGeckoId: nonEmptyTrimmed,
+        coinGeckoId: nonEmptyTrimmed.optional(),
       })
       .strict(),
   })
@@ -49,7 +50,7 @@ export function evaluateReplayTrade(bundle: LoadedReplayBundle, input: unknown):
     return {
       error: {
         code: "FIXTURE_NOT_FOUND",
-        message: `No recorded offline fixture found for trade ${intent.inputMint} -> ${intent.outputAsset.coinGeckoId} (${intent.amount.value}).`,
+        message: `No recorded offline fixture found for trade ${intent.inputMint} -> ${intent.outputMint} (${intent.amount.value}).`,
       },
     };
   }

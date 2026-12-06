@@ -61,3 +61,21 @@ test("D-GATE / D-REPLAY (story 30): Agent Kit denies policy overrides, wallet mi
   assert.equal(noFixture.error.code, "FIXTURE_NOT_FOUND");
   assert.equal(noFixture.verdict, undefined);
 });
+
+test("D-GATE / D-SURFACES: Agent Kit requires the output Mint and accepts no CoinGecko ID", async () => {
+  const bundle = loadReplayBundle();
+  const agent = createReplayAgent(bundle);
+  const [trade] = agent.actions;
+  const { intent } = bundle.scenarios[0];
+  const { outputMint: _outputMint, ...oldShape } = intent;
+
+  const invalid = await executeAction(trade, agent, oldShape);
+  assert.equal(invalid.status, "error");
+  assert.equal(invalid.code, "VALIDATION_ERROR");
+  assert.equal(invalid.verdict, undefined);
+
+  const optionalId = await executeAction(trade, agent, { ...intent, outputAsset: {} });
+  assert.equal(optionalId.status, "error");
+  assert.equal(optionalId.error.code, "FIXTURE_NOT_FOUND");
+  assert.equal(optionalId.verdict, undefined);
+});

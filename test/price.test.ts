@@ -9,6 +9,7 @@ const intent = {
   inputMint: "fixture-input-mint",
   amount: { value: "100", unit: "atomic" },
   outputAsset: { coinGeckoId: "fixture-listed-token" },
+  outputMint: "fixture-output-mint",
 } as const satisfies TradeIntent;
 
 function approve(maxDeviationBps: number) {

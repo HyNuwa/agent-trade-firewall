@@ -9,6 +9,7 @@ const intent = {
   inputMint: "fixture-input-mint",
   amount: { value: "1000", unit: "atomic" },
   outputAsset: { coinGeckoId: "fixture-listed-token" },
+  outputMint: "fixture-output-mint",
 } as const satisfies TradeIntent;
 const candidate = {
   subject: { network: "solana", candidateRef: "fixture-token-candidate" },
