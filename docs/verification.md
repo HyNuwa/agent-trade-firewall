@@ -1,6 +1,6 @@
 # Verification and implementation order
 
-This is an acceptance plan, not a test report. There is no application runner or fixture set in this checkout. The [product spec](../.scratch/agent-trade-firewall/spec.md) owns requirements; the steps below show what would prove them.
+This is an acceptance plan, not a test report. See the [README](../README.md#run-the-offline-tests) for the current offline test entry point and its scope. The [product spec](../.scratch/agent-trade-firewall/spec.md) owns requirements; the steps below show what would prove them.
 
 ## Test seams
 

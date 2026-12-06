@@ -2,7 +2,7 @@
 
 Agent Trade Firewall is a planned pre-signing policy gate for AI agents that propose Solana swaps. The agent proposes a trade; deterministic rules evaluate the quote, token, route, and transaction against an operator-approved policy. The decision explains whether the candidate may proceed, must stop, or needs human review.
 
-> **Current status: specification only.** This checkout contains design and research documents, tooling configuration, and an environment template. It does not contain an application, package manifest, test suite, recorded fixture files, deployed firewall, or runnable demo. No decision here authorizes signing a real transaction.
+> **Current status: first offline evaluation slice.** The test suite exercises one required identity rule (`R-IDENTITY`) using synthetic observations. It does not fetch live data, replay recorded responses, sign or submit transactions, or write proposals. No verdict here authorizes signing a real transaction.
 
 ## What the firewall is designed to do
 
@@ -35,12 +35,19 @@ CoinGecko supplies the reference price, the Solana mint for listed assets, evide
 
 The firewall evaluates proposed Solana swaps, with quotes from Jupiter and transaction simulation through Solana RPC. The wallet or signer must control whether an evaluated transaction can proceed; an MCP tool alone cannot enforce that boundary. A reviewable escalation is intended to become a Squads proposal, not an automatic swap or execution.
 
-## Local setup at this stage
+## Run the offline tests
 
-1. Read the [product spec](.scratch/agent-trade-firewall/spec.md) and its open decisions before picking a work slice.
-2. Use [.env.example](.env.example) as the name reference for `API_COINGECKO` when implementing the live adapter. Keep real values in local ignored configuration; offline work does not need a key.
-3. Treat [.mcp.json](.mcp.json) as developer tooling for the CoinGecko API and docs. It does not expose this project's planned firewall tool.
-4. Follow the [first implementation slice](docs/verification.md#recommended-delivery-order) using offline fixtures. Add actual install, test, replay, and run commands here only once the manifest and entry points exist and the commands have been verified.
+Use Node.js 24.22.3 (see [`.nvmrc`](.nvmrc)). No credentials or `.env` file are needed. Installing the development dependencies may use the npm registry; running the tests uses only local fixtures.
+
+```sh
+npm install --ignore-scripts --no-audit --no-fund
+npm test
+npm run typecheck
+```
+
+The tests bind a synthetic snapshot to `evaluate(tradeIntent, approvedPolicy)`. The fixture Trade Intent names the intended output by CoinGecko ID; its candidate Mint is supplied independently. A matching Mint returns `allow` for this check alone, a known mismatch returns `block`, and unavailable identity returns `escalate`. Decisions cite the synthetic candidate observation and the CoinGecko endpoint and field modeled by the synthetic identity observation.
+
+The schema, wallet and asset identifiers, fixed clock, and 60-second freshness limit are **test-only**, not production defaults or public API commitments. The identity-only fixture policy grants no signing or proposal permissions. The [open decisions](.scratch/agent-trade-firewall/spec.md#open-decisions) remain open.
 
 ## Scope
 
