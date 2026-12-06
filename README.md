@@ -20,7 +20,7 @@ npm run demo
 3. **Missing signal escalated (`ESCALATE`):** an omitted `is_honeypot` observation keeps `R-HONEYPOT` `unknown` and withholds automatic progression.
 4. **Healthy swap allowed in replay (`ALLOW`):** all five required rules pass with fresh synthetic observations (offline replay only — no signing or execution).
 
-Pass `--json` for machine-readable output (`npm run demo -- --json`). To verify the full offline suite and both developer surfaces:
+Pass `--json` with `--silent` for machine-readable JSON on stdout (`npm run --silent demo -- --json`). To verify the full offline suite and both developer surfaces:
 
 ```sh
 npm test
