@@ -1,10 +1,12 @@
 import { createHash } from "node:crypto";
 import {
   requireApprovedPolicy,
+  type AdditionalRule,
+  type AgeRule,
   type ApprovedPolicy,
   type LiquidityRule,
-  type MarketRule,
   type PriceRule,
+  type SecurityRule,
   type SizeRule,
 } from "./policy.ts";
 
@@ -88,6 +90,33 @@ type OrderValueEvidence = {
   provenance: "synthetic";
 } & UsdValue;
 
+type TokenSubject = { network: "solana"; tokenAddress: string };
+type FixtureObservation<Value> = {
+  provenance: "synthetic";
+  timestamp: { value: string; meaning: "fixture-retrieved-at" };
+} & ({ status: "observed"; value: Value } | { status: "unavailable"; reason: string });
+
+type TokenCreationEvidence = FixtureObservation<string> & {
+  subject: TokenSubject;
+  source: { provider: "fixture"; locator: string; field: "token_created_at" };
+};
+
+type PoolCreationEvidence = FixtureObservation<string> & {
+  subject: TokenSubject & { poolAddress: string };
+  source: { provider: "CoinGecko"; locator: string; field: "pool_created_at" };
+};
+
+const securityFields = {
+  "R-MINT-AUTHORITY": "mint_authority",
+  "R-FREEZE-AUTHORITY": "freeze_authority",
+  "R-HONEYPOT": "is_honeypot",
+} as const satisfies Record<SecurityRule["id"], string>;
+type SecurityField = typeof securityFields[SecurityRule["id"]];
+type TokenSecurityEvidence<Field extends SecurityField = SecurityField> = FixtureObservation<boolean> & {
+  subject: TokenSubject;
+  source: { provider: "CoinGecko"; locator: string; field: Field };
+};
+
 export type FixtureSnapshot = {
   evaluatedAt: string;
   candidate: CandidateEvidence;
@@ -97,6 +126,9 @@ export type FixtureSnapshot = {
   route?: RouteEvidence | null;
   poolReserves?: readonly PoolReserveEvidence[];
   orderValue?: OrderValueEvidence | null;
+  tokenCreation?: TokenCreationEvidence | null;
+  poolCreations?: readonly PoolCreationEvidence[] | null;
+  tokenSecurity?: { readonly [Field in SecurityField]?: TokenSecurityEvidence<Field> | null };
 };
 
 type RuleOutcome =
@@ -126,6 +158,12 @@ type SizeResult = {
   ruleId: "R-SIZE";
   explanation: string;
   observations: readonly (RouteEvidence | PoolReserveEvidence | OrderValueEvidence)[];
+} & RuleOutcome;
+
+type TokenRuleResult = {
+  ruleId: AgeRule["id"] | SecurityRule["id"];
+  explanation: string;
+  observations: readonly (RouteEvidence | TokenCreationEvidence | PoolCreationEvidence | TokenSecurityEvidence)[];
 } & RuleOutcome;
 
 function hasText(value: unknown): value is string {
@@ -308,9 +346,13 @@ type RoutedPool =
     observations: readonly [RouteEvidence, PoolReserveEvidence];
   };
 
+type SinglePoolRoute =
+  | { issue: string; observations: readonly RouteEvidence[] }
+  | { pool: string; route: RouteEvidence };
+
 // O-02 test-only: a route must name exactly one pool; split-route semantics stay open.
-function routedPool(snapshot: FixtureSnapshot, intent: TradeIntent, maxAgeMs: number): RoutedPool {
-  const { candidate, route, poolReserves = [], evaluatedAt } = snapshot;
+function singlePoolRoute(snapshot: FixtureSnapshot, intent: TradeIntent, maxAgeMs: number): SinglePoolRoute {
+  const { candidate, route, evaluatedAt } = snapshot;
   if (!route) return { issue: "The synthetic candidate route is missing.", observations: [] };
   const routeOnly = (issue: string) => ({ issue, observations: [route] });
   const { subject } = route;
@@ -324,7 +366,7 @@ function routedPool(snapshot: FixtureSnapshot, intent: TradeIntent, maxAgeMs: nu
     return routeOnly("The route lacks synthetic source or observation time metadata.");
   }
   const evaluationTime = parseTimestamp(evaluatedAt);
-  if (!isFresh(route.timestamp.value, evaluationTime, maxAgeMs)) {
+  if (!hasText(route.timestamp.value) || !isFresh(route.timestamp.value, evaluationTime, maxAgeMs)) {
     return routeOnly("The route has an invalid, future, or stale timestamp.");
   }
   if (route.status === "unavailable") {
@@ -335,10 +377,18 @@ function routedPool(snapshot: FixtureSnapshot, intent: TradeIntent, maxAgeMs: nu
     return routeOnly("The route must list the candidate's pool addresses; value or unit is unusable.");
   }
   if (route.value.length !== 1) {
-    return routeOnly(`The route uses ${route.value.length} pools; split-route liquidity semantics are open.`);
+    return routeOnly(`The route uses ${route.value.length} pools; split-route semantics are open.`);
   }
+  if (!hasText(route.value[0])) return routeOnly("The route does not name a usable pool address.");
+  return { pool: route.value[0], route };
+}
 
-  const [pool] = route.value;
+function routedPool(snapshot: FixtureSnapshot, intent: TradeIntent, maxAgeMs: number): RoutedPool {
+  const routed = singlePoolRoute(snapshot, intent, maxAgeMs);
+  if ("issue" in routed) return routed;
+  const { pool, route } = routed;
+  const { candidate, poolReserves = [], evaluatedAt } = snapshot;
+  const routeOnly = (issue: string) => ({ issue, observations: [route] });
   // The same pool also appears in other tokens' pools queries; only the candidate token's query is evidence here.
   const matches = poolReserves.filter((reserve) => reserve.subject?.network === intent.network &&
     reserve.subject.poolAddress === pool && reserve.subject.tokenAddress === candidate.value);
@@ -358,7 +408,7 @@ function routedPool(snapshot: FixtureSnapshot, intent: TradeIntent, maxAgeMs: nu
   if (reserve.provenance !== "synthetic" || reserve.timestamp?.meaning !== "fixture-retrieved-at") {
     return withReserve("The pool reserve lacks synthetic provenance or retrieval time metadata.");
   }
-  const issue = usdIssue(reserve, "pool reserve", evaluationTime, maxAgeMs, /^(0|[1-9]\d*)$/);
+  const issue = usdIssue(reserve, "pool reserve", parseTimestamp(evaluatedAt), maxAgeMs, /^(0|[1-9]\d*)$/);
   if (issue || reserve.status !== "observed") return withReserve(issue ?? "The pool reserve must be observed.");
   return { pool, reserve, observations: [route, reserve] };
 }
@@ -415,11 +465,110 @@ function sizeResult(snapshot: FixtureSnapshot, intent: TradeIntent, policy: Size
     : { ...base, status: "pass", explanation };
 }
 
-function marketResult(snapshot: FixtureSnapshot, intent: TradeIntent, rule: MarketRule) {
+function fixtureObservationIssue(evidence: FixtureObservation<unknown>, evaluationTime: number, maxAgeMs: number): string | undefined {
+  if (evidence.provenance !== "synthetic" || evidence.timestamp?.meaning !== "fixture-retrieved-at") {
+    return "The observation lacks synthetic provenance or retrieval time metadata.";
+  }
+  if (!hasText(evidence.timestamp.value) || !isFresh(evidence.timestamp.value, evaluationTime, maxAgeMs)) {
+    return "The observation has an invalid, future, or stale retrieval time.";
+  }
+  if (evidence.status === "unavailable") {
+    return hasText(evidence.reason) ? evidence.reason : "The observation is unavailable.";
+  }
+}
+
+function unknownTokenRule(
+  ruleId: TokenRuleResult["ruleId"], label: string, reason: string, observations: TokenRuleResult["observations"],
+): TokenRuleResult {
+  return { ruleId, observations, status: "unknown", explanation: `Cannot verify ${label}: ${reason}`, missingEvidence: reason };
+}
+
+function tokenRuleOutcome(
+  ruleId: TokenRuleResult["ruleId"], fails: boolean, explanation: string, observations: TokenRuleResult["observations"],
+): TokenRuleResult {
+  const base = { ruleId, observations, explanation };
+  return fails ? { ...base, status: "fail", severity: "hard" } : { ...base, status: "pass" };
+}
+
+function ageResult(snapshot: FixtureSnapshot, intent: TradeIntent, rule: AgeRule): TokenRuleResult {
+  const { candidate, evaluatedAt, tokenCreation, poolCreations } = snapshot;
+  const evaluationTime = parseTimestamp(evaluatedAt);
+  const label = `${rule.subject} age`;
+  const unknown = (reason: string, observations: TokenRuleResult["observations"] = []) =>
+    unknownTokenRule(rule.id, label, reason, observations);
+  const ageFrom = (evidence: TokenCreationEvidence | PoolCreationEvidence, observations: TokenRuleResult["observations"], subject: string) => {
+    const issue = fixtureObservationIssue(evidence, evaluationTime, rule.maxEvidenceAgeMs);
+    if (issue) return unknown(issue, observations);
+    const createdAt = evidence.status === "observed" && hasText(evidence.value) ? parseTimestamp(evidence.value) : NaN;
+    const age = evaluationTime - createdAt;
+    if (!Number.isFinite(age) || createdAt > parseTimestamp(evidence.timestamp.value)) {
+      return unknown("The creation time is missing, invalid, or later than the retrieval time.", observations);
+    }
+    const tooYoung = age < rule.minAgeMs;
+    return tokenRuleOutcome(rule.id, tooYoung,
+      `The ${label} for ${subject} is ${age} ms, ${tooYoung ? "below" : "at or above"} the approved minimum of ${rule.minAgeMs} ms.`,
+      observations);
+  };
+
+  if (rule.subject === "token") {
+    if (!tokenCreation) return unknown("No synthetic token creation observation was supplied; pool creation does not establish token age.");
+    const observations = [tokenCreation];
+    if (tokenCreation.subject?.network !== intent.network || tokenCreation.subject.tokenAddress !== candidate.value ||
+      tokenCreation.source?.provider !== "fixture" || tokenCreation.source.field !== "token_created_at" ||
+      !hasText(tokenCreation.source.locator)) {
+      return unknown("The creation observation is not from a token creation fixture for the candidate Mint.", observations);
+    }
+    return ageFrom(tokenCreation, observations, candidate.value);
+  }
+
+  const routed = singlePoolRoute(snapshot, intent, rule.maxEvidenceAgeMs);
+  if ("issue" in routed) return unknown(routed.issue, routed.observations);
+  const { route, pool } = routed;
+  const matches = (Array.isArray(poolCreations) ? poolCreations : []).filter((entry: PoolCreationEvidence) => entry?.subject?.network === intent.network &&
+    entry.subject.tokenAddress === candidate.value && entry.subject.poolAddress === pool);
+  const observations = [route, ...matches];
+  if (matches.length !== 1) return unknown(
+    `${matches.length === 0 ? "No" : "Multiple"} pool creation observations for the candidate token match routed pool ${pool}.`,
+    observations);
+  const [creation] = matches;
+  if (creation.source?.provider !== "CoinGecko" || creation.source.field !== "pool_created_at" ||
+    creation.source.locator !== `/onchain/networks/solana/tokens/${encodeURIComponent(candidate.value)}/pools`) {
+    return unknown("The pool creation observation does not come from the candidate token's CoinGecko pools query.", observations);
+  }
+  return ageFrom(creation, observations, pool);
+}
+
+function securityResult(snapshot: FixtureSnapshot, intent: TradeIntent, rule: SecurityRule): TokenRuleResult {
+  const { candidate, evaluatedAt, tokenSecurity } = snapshot;
+  const field = securityFields[rule.id];
+  const evidence = tokenSecurity?.[field];
+  const observations = evidence ? [evidence] : [];
+  const unknown = (reason: string) => unknownTokenRule(rule.id, field, reason, observations);
+  if (!evidence) return unknown(`No ${field} observation was supplied for the candidate Mint.`);
+  if (evidence.subject?.network !== intent.network || evidence.subject.tokenAddress !== candidate.value ||
+    evidence.source?.provider !== "CoinGecko" || evidence.source.field !== field ||
+    evidence.source.locator !== `/onchain/networks/solana/tokens/${encodeURIComponent(candidate.value)}/info`) {
+    return unknown("The observation does not match the candidate Mint and CoinGecko token info field.");
+  }
+  const issue = fixtureObservationIssue(evidence, parseTimestamp(evaluatedAt), rule.maxEvidenceAgeMs);
+  if (issue) return unknown(issue);
+  if (evidence.status !== "observed" || typeof evidence.value !== "boolean") {
+    return unknown(`The ${field} observation is not an explicit positive or negative signal.`);
+  }
+  return tokenRuleOutcome(rule.id, evidence.value,
+    `CoinGecko ${field} for candidate Mint ${candidate.value} is ${evidence.value ? "confirmed positive" : "confirmed negative"} in the synthetic observation.`,
+    observations);
+}
+
+function additionalRuleResult(snapshot: FixtureSnapshot, intent: TradeIntent, rule: AdditionalRule) {
   switch (rule.id) {
     case "R-PRICE": return priceResult(snapshot, intent, rule);
     case "R-LIQUIDITY": return liquidityResult(snapshot, intent, rule);
     case "R-SIZE": return sizeResult(snapshot, intent, rule);
+    case "R-AGE": return ageResult(snapshot, intent, rule);
+    case "R-MINT-AUTHORITY":
+    case "R-FREEZE-AUTHORITY":
+    case "R-HONEYPOT": return securityResult(snapshot, intent, rule);
   }
 }
 
@@ -433,7 +582,7 @@ export function createOfflineEvaluator(snapshot: FixtureSnapshot) {
     ) {
       throw new TypeError("The Approved Policy scope must match the Trade Intent network and wallet.");
     }
-    const [identityRule, ...marketRules] = approvedPolicy.rules;
+    const [identityRule, ...additionalRules] = approvedPolicy.rules;
     const { candidate, evaluatedAt } = snapshot;
     const candidateTime = parseTimestamp(candidate.timestamp.value);
     const evaluationTime = parseTimestamp(evaluatedAt);
@@ -449,7 +598,7 @@ export function createOfflineEvaluator(snapshot: FixtureSnapshot) {
     }
 
     const identity = identityResult(snapshot, tradeIntent.outputAsset.coinGeckoId, identityRule.maxEvidenceAgeMs);
-    const ruleResults = [identity, ...marketRules.map((rule) => marketResult(snapshot, tradeIntent, rule))];
+    const ruleResults = [identity, ...additionalRules.map((rule) => additionalRuleResult(snapshot, tradeIntent, rule))];
     const verdict = ruleResults.some((rule) => rule.status === "fail") ? "block"
       : ruleResults.some((rule) => rule.status === "unknown") ? "escalate" : "allow";
     const decision = {
