@@ -65,6 +65,23 @@ test("D-SURFACES / D-EXPLAIN / D-REPLAY (stories 29, 31, 32): MCP evaluate tool 
       assert.notEqual(second.isError, true);
       assert.deepEqual(second.structuredContent, first.structuredContent);
     }
+
+    // Preserving caller key order yields identical decisionRef across direct and MCP surfaces.
+    const allowScenario = bundle.scenarios[0];
+    const reorderedIntent = {
+      outputAsset: { coinGeckoId: allowScenario.intent.outputAsset.coinGeckoId },
+      amount: { unit: allowScenario.intent.amount.unit, value: allowScenario.intent.amount.value },
+      inputMint: allowScenario.intent.inputMint,
+      walletRef: allowScenario.intent.walletRef,
+      network: allowScenario.intent.network,
+    } as const;
+    const directReordered = createOfflineActiveEvaluator(
+      allowScenario.snapshot,
+      bundle.getActivePolicy,
+    )(reorderedIntent);
+    const mcpReordered = await client.callTool({ name: "evaluate", arguments: reorderedIntent });
+    assert.notEqual(mcpReordered.isError, true);
+    assert.deepEqual(mcpReordered.structuredContent, directReordered);
   });
 });
 
@@ -93,21 +110,23 @@ test("D-GATE / D-REPLAY (stories 26, 29, 32): MCP evaluate rejects invalid inten
     assert.equal(walletErr.code, "VALIDATION_ERROR");
     assert.match(walletErr.message, /Approved Policy scope/);
 
-    // Untrusted extra fields (attempting to override policy or verdict) are rejected.
+    // Untrusted extra fields (attempting to override policy or verdict) are rejected with VALIDATION_ERROR.
     const injected = await client.callTool({
       name: "evaluate",
       arguments: { ...allowIntent, override: "allow", policy: { revision: "fake" } },
     });
     assert.equal(injected.isError, true);
     assert.equal(injected.structuredContent, undefined);
+    assert.equal(JSON.parse(firstText(injected.content)).error.code, "VALIDATION_ERROR");
 
-    // Invalid amount is rejected by strict input validation.
+    // Invalid amount is rejected with VALIDATION_ERROR JSON envelope.
     const badAmount = await client.callTool({
       name: "evaluate",
       arguments: { ...allowIntent, amount: { value: "0", unit: "atomic" } },
     });
     assert.equal(badAmount.isError, true);
     assert.equal(badAmount.structuredContent, undefined);
+    assert.equal(JSON.parse(firstText(badAmount.content)).error.code, "VALIDATION_ERROR");
 
     // Altering amount or inputMint does not match the recorded trade -> FIXTURE_NOT_FOUND, never allow.
     const alteredAmount = await client.callTool({
