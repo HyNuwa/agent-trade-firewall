@@ -72,6 +72,43 @@ function validateScenarioIntent(raw: unknown, path: string): TradeIntent {
   return raw as TradeIntent;
 }
 
+function validateScenarioSnapshot(raw: unknown, path: string): FixtureSnapshot {
+  if (!isPlainObject(raw)) {
+    throw new TypeError(`Replay bundle ${path}: expected a FixtureSnapshot object.`);
+  }
+  const evaluatedAt = requireNonEmptyText(raw.evaluatedAt, `${path}.evaluatedAt`);
+  if (!Number.isFinite(Date.parse(evaluatedAt))) {
+    throw new TypeError(`Replay bundle ${path}.evaluatedAt: expected a valid ISO timestamp.`);
+  }
+  const candidate = raw.candidate;
+  if (!isPlainObject(candidate)) {
+    throw new TypeError(`Replay bundle ${path}.candidate: expected a candidate evidence object.`);
+  }
+  if (!isPlainObject(candidate.subject) || candidate.subject.network !== "solana") {
+    throw new TypeError(`Replay bundle ${path}.candidate.subject: expected Solana subject metadata.`);
+  }
+  requireNonEmptyText(candidate.subject.candidateRef, `${path}.candidate.subject.candidateRef`);
+  if (!isPlainObject(candidate.source) || candidate.source.provider !== "fixture") {
+    throw new TypeError(`Replay bundle ${path}.candidate.source: expected provider "fixture".`);
+  }
+  requireNonEmptyText(candidate.source.locator, `${path}.candidate.source.locator`);
+  if (!isPlainObject(candidate.timestamp) || candidate.timestamp.meaning !== "candidate-observed-at") {
+    throw new TypeError(`Replay bundle ${path}.candidate.timestamp: expected meaning "candidate-observed-at".`);
+  }
+  const observedAt = requireNonEmptyText(candidate.timestamp.value, `${path}.candidate.timestamp.value`);
+  if (!Number.isFinite(Date.parse(observedAt))) {
+    throw new TypeError(`Replay bundle ${path}.candidate.timestamp.value: expected a valid ISO timestamp.`);
+  }
+  if (candidate.provenance !== "synthetic") {
+    throw new TypeError(`Replay bundle ${path}.candidate.provenance: expected "synthetic".`);
+  }
+  if (candidate.unit !== "solana-mint") {
+    throw new TypeError(`Replay bundle ${path}.candidate.unit: expected "solana-mint".`);
+  }
+  requireNonEmptyText(candidate.value, `${path}.candidate.value`);
+  return raw as FixtureSnapshot;
+}
+
 export function loadReplayBundleFromObject(input: unknown): LoadedReplayBundle {
   if (!isPlainObject(input)) {
     throw new TypeError("Replay bundle $: expected a plain object.");
@@ -109,14 +146,12 @@ export function loadReplayBundleFromObject(input: unknown): LoadedReplayBundle {
         `Replay bundle ${path}.intent: duplicate fixture for trade ${intent.inputMint} -> ${intent.outputAsset.coinGeckoId} (${intent.amount.value}).`,
       );
     }
-    if (!isPlainObject(raw.snapshot)) {
-      throw new TypeError(`Replay bundle ${path}.snapshot: expected a FixtureSnapshot object.`);
-    }
+    const snapshot = validateScenarioSnapshot(raw.snapshot, `${path}.snapshot`);
     const scenario = Object.freeze({
       id,
       description,
       intent,
-      snapshot: raw.snapshot as FixtureSnapshot,
+      snapshot,
     });
     snapshotsByTradeKey.set(key, scenario.snapshot);
     return scenario;

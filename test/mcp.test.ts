@@ -168,4 +168,21 @@ test("D-REPLAY (story 32): replay bundle loader rejects invalid policies and mal
     }),
     /duplicate fixture/,
   );
+
+  // Candidate evidence without traceable source metadata must be rejected at load time.
+  const { source: _omitted, ...candidateWithoutSource } = first.snapshot.candidate;
+  assert.throws(
+    () => loadReplayBundleFromObject({
+      schemaVersion: 1,
+      mode: "offline-replay",
+      policy: {
+        schemaVersion: valid.policy.schemaVersion,
+        revision: valid.policy.revision,
+        scope: { ...valid.policy.scope },
+        rules: valid.policy.rules.map((r) => ({ ...r })),
+      },
+      scenarios: [{ ...first, snapshot: { ...first.snapshot, candidate: candidateWithoutSource } }],
+    }),
+    /candidate\.source/,
+  );
 });
