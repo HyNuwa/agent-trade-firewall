@@ -1,0 +1,47 @@
+# Agent Trade Firewall
+
+Agent Trade Firewall is a planned pre-signing policy gate for AI agents that propose Solana swaps. The agent proposes a trade; deterministic rules evaluate the quote, token, route, and transaction against an operator-approved policy. The decision explains whether the candidate may proceed, must stop, or needs human review.
+
+> **Current status: specification only.** This checkout contains design and research documents, tooling configuration, and an environment template. It does not contain an application, package manifest, test suite, recorded fixture files, deployed firewall, or runnable demo. No decision here authorizes signing a real transaction.
+
+## What the firewall is designed to do
+
+| Decision | Meaning |
+| --- | --- |
+| `allow` | The specific candidate passed all applicable checks. This is not a signature, a broadcast, or a guarantee of execution. |
+| `block` | A hard rule failed. The decision lists the reasons and may describe a different candidate to evaluate. |
+| `escalate` | A required fact is unknown or the policy explicitly calls for human review. The trade cannot proceed automatically; Squads is the planned review surface. |
+
+Operators define limits in plain language, review a compiled JSON policy, and approve the exact version to be enforced. The model is used for drafting policies, not for evaluating trades or granting exceptions. The target users are individual agent operators, treasury signers, and developers integrating the gate through MCP or Solana Agent Kit.
+
+## Read the docs in this order
+
+| If you need to… | Start here |
+| --- | --- |
+| Learn the vocabulary | [Domain glossary](CONTEXT.md) |
+| Implement a rule, output, or user flow | [Canonical product spec](.scratch/agent-trade-firewall/spec.md): requirements, contracts, reduction rules, and open decisions |
+| Trace responsibilities or change signing boundaries | [Architecture](docs/architecture.md): flows, module map, and trust boundaries |
+| Implement or debug an adapter | [Integrations and evidence](docs/integrations.md): provider fields, normalization, and failure semantics |
+| Write tests, reproduce a result, or prepare the demo | [Verification](docs/verification.md): acceptance matrix, fixtures, and delivery sequence |
+| Pick up or record local work | [Agent instructions](AGENTS.md) and [local issue workflow](docs/agents/issue-tracker.md) |
+
+The [AI Agents track snapshot](docs/track-ai-agents-rules.md) records submission context. The [opportunity research](docs/oportunidades-coingecko-long-tail.md) is background, not an implementation backlog. If a claim in a background document conflicts with the product spec, use the spec for project scope and flag the discrepancy. If a provider reference conflicts with a recorded probe, record the difference rather than assuming either applies to every token or plan.
+
+## How CoinGecko is intended to be used
+
+CoinGecko supplies the reference price, the Solana mint for listed assets, evidence about pool reserves and age, and GeckoTerminal token and trader signals. Those facts drive policy rules rather than decorating the result. The decision identifies the provider, observed metric, endpoint, and timestamp so an operator can distinguish live data, recorded data, and missing data. See the [endpoint and evidence mapping](docs/integrations.md).
+
+## How Solana is intended to be used
+
+The firewall evaluates proposed Solana swaps, with quotes from Jupiter and transaction simulation through Solana RPC. The wallet or signer must control whether an evaluated transaction can proceed; an MCP tool alone cannot enforce that boundary. A reviewable escalation is intended to become a Squads proposal, not an automatic swap or execution.
+
+## Local setup at this stage
+
+1. Read the [product spec](.scratch/agent-trade-firewall/spec.md) and its open decisions before picking a work slice.
+2. Use [.env.example](.env.example) as the name reference for `API_COINGECKO` when implementing the live adapter. Keep real values in local ignored configuration; offline work does not need a key.
+3. Treat [.mcp.json](.mcp.json) as developer tooling for the CoinGecko API and docs. It does not expose this project's planned firewall tool.
+4. Follow the [first implementation slice](docs/verification.md#recommended-delivery-order) using offline fixtures. Add actual install, test, replay, and run commands here only once the manifest and entry points exist and the commands have been verified.
+
+## Scope
+
+The planned build is the swap policy gate, its evidence and audit trail, its two developer surfaces, and human escalation. Launchpads, pooled vaults, an agent marketplace, inference routing, an agent leaderboard, and hosted agent operation are not part of this build. The [spec](.scratch/agent-trade-firewall/spec.md#out-of-scope) lists the full exclusions and optional ideas separately.
