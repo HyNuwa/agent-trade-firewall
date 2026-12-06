@@ -152,6 +152,19 @@ test("R-PROGRAMS (story 18) passes a complete allowed set and hard-blocks a know
   }
 });
 
+test("R-PROGRAMS hard-blocks a known disallowed ID alongside a malformed entry", () => {
+  const observation = { ...programs, value: ["Jupiter", ...programs.value, computeBudgetProgram] };
+  const decision = createOfflineEvaluator({ ...snapshot, programs: observation })(intent, approve(programsRule));
+  assert.equal(decision.verdict, "block");
+  assert.deepEqual(decision.ruleResults[1], {
+    ruleId: "R-PROGRAMS",
+    status: "fail",
+    severity: "hard",
+    explanation: `Candidate program IDs ${computeBudgetProgram} are outside the approved allowlist [${programs.value.join(", ")}].`,
+    observations: [candidate, observation],
+  });
+});
+
 test("R-PROGRAMS never clears unresolved or non-transaction program evidence", () => {
   const policy = approve(programsRule);
   const cases = [

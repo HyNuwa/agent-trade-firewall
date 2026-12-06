@@ -560,15 +560,20 @@ function programsResult(
   }
   if (programs.status !== "observed" || programs.unit !== "solana-program-ids" ||
     (programs.coverage !== "complete" && programs.coverage !== "partial") ||
-    !Array.isArray(programs.value) || ![...programs.value].every(isSolanaProgramId)) {
+    !Array.isArray(programs.value)) {
     return unknown("The transaction program observation must contain Solana program IDs and explicit coverage.");
   }
-  const disallowed = programs.value.filter((id) => !rule.allowedProgramIds.includes(id));
+  const reportedIds = [...programs.value];
+  const validIds = reportedIds.filter(isSolanaProgramId);
+  const disallowed = validIds.filter((id) => !rule.allowedProgramIds.includes(id));
   if (disallowed.length) {
     return {
       ...base, status: "fail", severity: "hard",
       explanation: `Candidate program IDs ${disallowed.join(", ")} are outside the approved allowlist [${allowlist}].`,
     };
+  }
+  if (validIds.length !== reportedIds.length) {
+    return unknown("The transaction program observation contains a malformed program ID.");
   }
   if (programs.coverage !== "complete" || programs.value.length === 0) {
     return unknown("The candidate's transaction program set is empty or incomplete.");
