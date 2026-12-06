@@ -10,10 +10,12 @@
     "test": "node --test \"test/**/*.test.ts\"",
     "typecheck": "tsc --noEmit",
     "mcp:server": "node src/mcp-server.ts",
-    "mcp:demo": "node src/mcp-replay-demo.ts"
+    "mcp:demo": "node src/mcp-replay-demo.ts",
+    "agent-kit:demo": "node src/solana-agent-kit-demo.ts"
   },
   "devDependencies": {
     "@types/node": "24.10.1",
+    "solana-agent-kit": "2.0.10",
     "typescript": "5.9.3"
   },
   "dependencies": {

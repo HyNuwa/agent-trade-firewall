@@ -2,7 +2,7 @@
 
 Agent Trade Firewall is a planned pre-signing policy gate for AI agents that propose Solana swaps. The agent proposes a trade; deterministic rules evaluate the quote, token, route, and transaction against an operator-approved policy. The decision explains whether the candidate may proceed, must stop, or needs human review.
 
-> **Current status: offline policy approval, deterministic rule evaluation, and an offline MCP replay server.** The test suite reviews and approves synthetic policies, exercises `R-IDENTITY`, `R-PRICE`, `R-LIQUIDITY`, `R-SIZE`, `R-AGE`, `R-MINT-AUTHORITY`, `R-FREEZE-AUTHORITY`, `R-HONEYPOT`, `R-TRUST`, `R-HOLDERS`, `R-DEVELOPER`, `R-TRADE-CAP` and `R-PROGRAMS`, and exposes `evaluate` as an MCP tool over stdio against local replay fixtures. It does not fetch live data, sign or submit transactions, or write proposals. No verdict here authorizes signing a real transaction.
+> **Current status: offline policy approval, deterministic rule evaluation, and offline MCP and Solana Agent Kit adapters.** The test suite reviews and approves synthetic policies, exercises `R-IDENTITY`, `R-PRICE`, `R-LIQUIDITY`, `R-SIZE`, `R-AGE`, `R-MINT-AUTHORITY`, `R-FREEZE-AUTHORITY`, `R-HONEYPOT`, `R-TRUST`, `R-HOLDERS`, `R-DEVELOPER`, `R-TRADE-CAP` and `R-PROGRAMS`, and exposes `evaluate` to both adapters against local replay fixtures. It does not fetch live data, sign or submit transactions, or write proposals. No verdict here authorizes signing a real transaction.
 
 ## What the firewall is designed to do
 
@@ -88,6 +88,18 @@ npm run mcp:server
 ```
 
 **O-07 test-only stand-ins:** Node.js 24.22.3 with `@modelcontextprotocol/sdk@1.32.2` and `zod@3.25.76`; stdio JSON-RPC transport; `structuredContent` plus JSON text `content` for decisions and `{ error: { code, message } }` with `isError: true` for validation or missing-fixture errors; local JSON replay bundle at `fixtures/replay.json`; no decision log persistence. This does not settle production transport, SDK version pinning, fixture storage, or audit persistence (O-07).
+
+## Run the offline Solana Agent Kit plugin
+
+After installing the dependencies above, run:
+
+```sh
+npm run agent-kit:demo
+```
+
+The demo registers `createFirewallPlugin(loadReplayBundle())` with `agent.use(...)` and dispatches its `firewall_trade` action through the SDK. The action accepts the same Trade Intent as MCP and returns the full shared decision. `block` and `escalate` return `status: "refused"`; `allow` only returns the decision (the SDK decorates it with `status: "success"`). The action never executes a swap. Expose this action **instead of**, not alongside, an unprotected trade action to make it the replay path; registering a plugin does not disable other actions or restrict an external wallet.
+
+**O-07 test-only stand-ins:** Node.js 24.22.3 with `solana-agent-kit@2.0.10` and `zod@3.25.76`; in-process SDK action dispatch; the SDK's validation error if input parsing fails, otherwise `{ status: "error", error: { code, message } }` for validation or missing-fixture errors; the same local replay bundle and no decision log persistence. The SDK parses input into schema key order before calling the handler, so its decision reference hashes that parsed intent. The demo has no RPC or signer access. These are not production SDK, signing, or audit decisions.
 
 ## Scope
 
