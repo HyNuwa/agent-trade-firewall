@@ -57,7 +57,12 @@ type PriceSubject = {
 };
 
 type PriceValue = { provenance: EvidenceProvenance } & (
-  | { status: "observed"; value: string; unit: "micro-usd-per-output-token" }
+  | {
+    status: "observed";
+    value: string;
+    unit: "micro-usd-per-output-token";
+    exactValue?: { numerator: string; denominator: string };
+  }
   | { status: "unavailable"; reason: string }
 );
 
@@ -68,8 +73,8 @@ type QuoteEvidence = PriceValue & {
 };
 
 type ReferencePriceEvidence = PriceValue & {
-  subject: PriceSubject & { coinGeckoId: string };
-  source: { provider: "CoinGecko"; locator: "/simple/price"; field: string };
+  subject: PriceSubject & { coinGeckoId?: string };
+  source: { provider: "CoinGecko"; locator: string; field: string };
   timestamp: EvidenceTimestamp<"provider-price-updated-at">;
   retrievedAt: string;
 };
@@ -315,6 +320,14 @@ function priceIssue(
   }
 }
 
+function priceFraction(evidence: Extract<PriceValue, { status: "observed" }>) {
+  if (evidence.provenance === "synthetic") return { numerator: BigInt(evidence.value), denominator: 1n };
+  const exact = evidence.exactValue;
+  if (!hasText(exact?.numerator) || !hasText(exact?.denominator) ||
+    !/^[1-9]\d*$/.test(exact.numerator) || !/^[1-9]\d*$/.test(exact.denominator)) return;
+  return { numerator: BigInt(exact.numerator), denominator: BigInt(exact.denominator) };
+}
+
 function priceResult(snapshot: EvidenceSnapshot, intent: TradeIntent, policy: PriceRule): PriceResult {
   const { candidate, quote, referencePrice, evaluatedAt } = snapshot;
   const observations = [quote, referencePrice].filter((evidence) => evidence != null);
@@ -337,17 +350,25 @@ function priceResult(snapshot: EvidenceSnapshot, intent: TradeIntent, policy: Pr
     return unknown("The quote does not match the candidate and intended mints, direction, and input amount.");
   }
   const coinGeckoId = intent.outputAsset.coinGeckoId;
-  if (!matchesTrade(referencePrice.subject) || referencePrice.subject.coinGeckoId !== coinGeckoId ||
-    referencePrice.source?.provider !== "CoinGecko" || referencePrice.source.locator !== "/simple/price" ||
-    referencePrice.source.field !== `${coinGeckoId}.usd`) {
+  const synthetic = candidate.provenance === "synthetic";
+  const referenceMatches = synthetic
+    ? referencePrice.subject?.coinGeckoId === coinGeckoId && referencePrice.source?.locator === "/simple/price" &&
+      referencePrice.source.field === `${coinGeckoId}.usd`
+    : matchesOnchainPrice(referencePrice.source, intent, intent.outputMint);
+  if (!matchesTrade(referencePrice.subject) || referencePrice.source?.provider !== "CoinGecko" || !referenceMatches) {
     return unknown("The CoinGecko reference does not match the intended asset, mints, direction, amount, or currency.");
   }
-  if (quote.provenance !== "synthetic" || quote.source?.provider !== "fixture" ||
-    !hasText(quote.source.locator) || quote.timestamp?.meaning !== "quote-observed-at") {
-    return unknown("The quote lacks synthetic source or observation time metadata.");
+  if (quote.provenance !== candidate.provenance || (synthetic
+    ? quote.source?.provider !== "fixture" || !hasText(quote.source.locator) || quote.timestamp?.meaning !== "quote-observed-at"
+    : !fromJupiterBuild(quote.source) || quote.source.field !== "outAmount" || quote.timestamp?.meaning !== "retrieved-at" ||
+      (quote.status === "observed" && !fromJupiterBuild(candidate.source)))) {
+    return unknown(synthetic ? "The quote lacks synthetic source or observation time metadata."
+      : "The quote lacks Jupiter Build source or retrieval time metadata.");
   }
-  if (referencePrice.provenance !== "synthetic" || referencePrice.timestamp?.meaning !== "provider-price-updated-at") {
-    return unknown("The CoinGecko reference lacks synthetic provenance or provider update time metadata.");
+  if (referencePrice.provenance !== candidate.provenance || referencePrice.timestamp?.meaning !==
+    (synthetic ? "provider-price-updated-at" : "retrieved-at")) {
+    return unknown(synthetic ? "The CoinGecko reference lacks synthetic provenance or provider update time metadata."
+      : "The CoinGecko reference lacks matching provenance or retrieval time metadata.");
   }
 
   const evaluationTime = parseTimestamp(evaluatedAt);
@@ -356,22 +377,39 @@ function priceResult(snapshot: EvidenceSnapshot, intent: TradeIntent, policy: Pr
   if (issue) return unknown(issue);
   const retrievalTime = parseTimestamp(referencePrice.retrievedAt);
   if (!Number.isFinite(retrievalTime) || retrievalTime > evaluationTime ||
-    retrievalTime < parseTimestamp(referencePrice.timestamp.value)) {
-    return unknown("The CoinGecko reference has an invalid fixture retrieval time.");
+    (synthetic ? retrievalTime < parseTimestamp(referencePrice.timestamp.value)
+      : retrievalTime !== parseTimestamp(referencePrice.timestamp.value))) {
+    return unknown(synthetic ? "The CoinGecko reference has an invalid fixture retrieval time."
+      : "The CoinGecko reference has an invalid retrieval time.");
   }
   if (quote.status !== "observed" || referencePrice.status !== "observed") {
     return unknown("Both a quote and a reference price must be observed.");
   }
 
-  // O-02 test-only: absolute gap over the reference, with no fee adjustment.
-  const reference = BigInt(referencePrice.value);
-  const difference = BigInt(quote.value) - reference;
+  // O-02: absolute gap over the reference, with no fee adjustment; this is a read-only check.
+  const quoted = priceFraction(quote);
+  const reference = priceFraction(referencePrice);
+  if (!quoted || !reference) return unknown("The unrounded quote or reference price is missing or malformed.");
+  const scaledReference = reference.numerator * quoted.denominator;
+  const difference = quoted.numerator * reference.denominator - scaledReference;
   const gap = difference < 0n ? -difference : difference;
-  const exceedsMaximum = gap * 10_000n > reference * BigInt(policy.maxDeviationBps);
-  const explanation = `The absolute deviation between quote ${quote.value} and CoinGecko reference ${referencePrice.value} (micro-USD per output token) ${exceedsMaximum ? "exceeds" : "is within"} the approved maximum of ${policy.maxDeviationBps} bps.`;
+  const exceedsMaximum = gap * 10_000n > scaledReference * BigInt(policy.maxDeviationBps);
+  const format = ({ numerator, denominator }: NonNullable<ReturnType<typeof priceFraction>>) =>
+    denominator === 1n ? numerator.toString() : `${numerator}/${denominator}`;
+  const explanation = `The absolute deviation between quote ${format(quoted)} and CoinGecko reference ${format(reference)} (micro-USD per output token) ${exceedsMaximum ? "exceeds" : "is within"} the approved maximum of ${policy.maxDeviationBps} bps.`;
   return exceedsMaximum
     ? { ...base, status: "fail", severity: "hard", explanation }
     : { ...base, status: "pass", explanation };
+}
+
+function fromJupiterBuild(source?: CandidateEvidence["source"]): source is JupiterSource {
+  return source?.provider === "Jupiter" && source.locator === "/swap/v2/build";
+}
+
+function matchesOnchainPrice(source: OrderValueEvidence["source"] | undefined, intent: TradeIntent, mint: string) {
+  return source?.provider === "CoinGecko" &&
+    source.locator === "/onchain/simple/networks/solana/token_price/" + [...new Set([intent.inputMint, intent.outputMint])].join(",") &&
+    source.field === `data.attributes.token_prices.${mint}`;
 }
 
 function usdIssue(
@@ -497,9 +535,12 @@ function candidateOrderValue(
     subject.inputMint !== intent.inputMint || subject.inputAmountAtomic !== intent.amount.value) {
     return { issue: "The order valuation does not match the candidate, input mint, and input amount." };
   }
-  if (orderValue.provenance !== "synthetic" || orderValue.source?.provider !== "fixture" ||
-    !hasText(orderValue.source.locator) || orderValue.timestamp?.meaning !== "order-valued-at") {
-    return { issue: "The order valuation lacks synthetic source or valuation time metadata." };
+  const synthetic = candidate.provenance === "synthetic";
+  if (orderValue.provenance !== candidate.provenance || (synthetic
+    ? orderValue.source?.provider !== "fixture" || !hasText(orderValue.source.locator) || orderValue.timestamp?.meaning !== "order-valued-at"
+    : !matchesOnchainPrice(orderValue.source, intent, intent.inputMint) || orderValue.timestamp?.meaning !== "retrieved-at")) {
+    return { issue: synthetic ? "The order valuation lacks synthetic source or valuation time metadata."
+      : "The order valuation lacks CoinGecko onchain source or retrieval time metadata." };
   }
   const issue = usdIssue(orderValue, "order valuation", parseTimestamp(evaluatedAt), maxAgeMs, /^[1-9]\d*$/);
   if (issue || orderValue.status !== "observed") return { issue: issue ?? "The order valuation must be observed." };
@@ -563,9 +604,13 @@ function programsResult(
     programs.subject.candidateRef !== candidate.subject.candidateRef) {
     return unknown("The transaction program observation does not match the candidate network and reference.");
   }
-  if (programs.provenance !== "synthetic" || programs.source?.provider !== "fixture" ||
-    !hasText(programs.source.locator) || programs.timestamp?.meaning !== "programs-observed-at") {
-    return unknown("The transaction program observation lacks synthetic source or observation time metadata.");
+  const synthetic = candidate.provenance === "synthetic";
+  if (programs.provenance !== candidate.provenance || (synthetic
+    ? programs.source?.provider !== "fixture" || !hasText(programs.source.locator) || programs.timestamp?.meaning !== "programs-observed-at"
+    : !fromJupiterBuild(programs.source) || programs.timestamp?.meaning !== "retrieved-at" ||
+      (programs.status === "observed" && !fromJupiterBuild(candidate.source)))) {
+    return unknown(synthetic ? "The transaction program observation lacks synthetic source or observation time metadata."
+      : "The transaction program observation lacks Jupiter Build source or retrieval time metadata.");
   }
   if (!hasText(programs.timestamp.value) || !isFresh(programs.timestamp.value, parseTimestamp(evaluatedAt), rule.maxEvidenceAgeMs)) {
     return unknown("The transaction program observation has an invalid, future, or stale timestamp.");
