@@ -19,7 +19,7 @@ These paths are relative to the CoinGecko API base URL. The table names the rele
 
 The original spec records a live probe on **2026-12-05**: an established token (BONK), a pump.fun token with trader data, and a very new token with null or unknown security fields. It also records a `404` when trader data was unavailable, and null holder PnL from [`top_holders`](https://docs.coingecko.com/reference/top-token-holders-token-address). The raw responses are not tracked here. Treat these as prior observations to validate and cover in fixtures, not a universal `404` contract, a statement about current conditions, or proof that a test suite has run.
 
-Use `top_traders` for the planned trader rule. Holder-level PnL is outside the current scope. The contributor guide for replay is in [verification](verification.md#fixture-and-replay-contract).
+The live gatherer exposes `top_traders` as informational Evidence only. `R-TRADERS` remains disabled, and holder-level PnL is outside the current scope. The contributor guide for replay is in [verification](verification.md#fixture-and-replay-contract).
 
 ## Evidence normalization
 

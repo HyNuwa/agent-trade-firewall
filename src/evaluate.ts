@@ -121,6 +121,20 @@ type Observation<Value> = {
   timestamp: EvidenceTimestamp<"fixture-retrieved-at">;
 } & ({ status: "observed"; value: Value } | { status: "unavailable"; reason: string });
 
+type TopTrader = {
+  wallet: string;
+  realizedPnlUsd: string;
+  buyCount: number;
+  sellCount: number;
+  averageBuyPriceUsd: string;
+  averageSellPriceUsd: string;
+};
+
+type TraderEvidence = Observation<readonly TopTrader[]> & {
+  subject: TokenSubject;
+  source: { provider: "CoinGecko"; locator: string; field: "data.attributes.traders" };
+};
+
 type TokenCreationEvidence = Observation<string> & {
   subject: TokenSubject;
   source: { provider: "fixture"; locator: string; field: "token_created_at" };
@@ -174,6 +188,7 @@ export type EvidenceSnapshot = {
   poolCreations?: readonly PoolCreationEvidence[] | null;
   tokenSecurity?: { readonly [Field in SecurityField]?: TokenSecurityEvidence<Field> | null };
   tokenMetrics?: { readonly [Field in TokenMetricField]?: TokenMetricEvidence<Field> | null };
+  traderObservations?: TraderEvidence;
 };
 
 export type FixtureSnapshot = EvidenceSnapshot;
@@ -839,6 +854,7 @@ export function createOfflineEvaluator(snapshot: EvidenceSnapshot) {
       evaluatedAt,
       verdict,
       ruleResults,
+      ...(snapshot.traderObservations === undefined ? {} : { traderObservations: snapshot.traderObservations }),
     } as const;
     const decisionRef = createHash("sha256").update(JSON.stringify([tradeIntent, decision])).digest("hex");
     return { decisionRef, ...decision };
