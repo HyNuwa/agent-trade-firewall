@@ -34,7 +34,7 @@ export type ReplayEvaluationError = Readonly<{
   }>;
 }>;
 
-export function evaluateReplayTrade(bundle: LoadedReplayBundle, input: unknown): Decision | ReplayEvaluationError {
+export function parseTradeIntent(input: unknown): TradeIntent | ReplayEvaluationError {
   const parsed = evaluateInputSchema.safeParse(input);
   if (!parsed.success) {
     const issues = parsed.error.issues
@@ -44,7 +44,12 @@ export function evaluateReplayTrade(bundle: LoadedReplayBundle, input: unknown):
   }
 
   // Preserve the caller's validated key order so decisionRef matches direct evaluate() calls.
-  const intent = input as TradeIntent;
+  return input as TradeIntent;
+}
+
+export function evaluateReplayTrade(bundle: LoadedReplayBundle, input: unknown): Decision | ReplayEvaluationError {
+  const intent = parseTradeIntent(input);
+  if ("error" in intent) return intent;
   const snapshot = bundle.resolveSnapshot(intent);
   if (!snapshot) {
     return {
