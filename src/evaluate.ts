@@ -366,6 +366,26 @@ function priceFraction(evidence: Extract<PriceValue, { status: "observed" }>) {
   return { numerator: BigInt(exact.numerator), denominator: BigInt(exact.denominator) };
 }
 
+function decimal(numerator: bigint, denominator: bigint, places: number): string {
+  const scale = 10n ** BigInt(places);
+  const rounded = (2n * numerator * scale + denominator) / (2n * denominator);
+  if (rounded === 0n && numerator > 0n) return `<0.${"0".repeat(places - 1)}1`;
+  const fraction = (rounded % scale).toString().padStart(places, "0").replace(/0+$/, "");
+  return `${rounded / scale}${fraction ? `.${fraction}` : ""}`;
+}
+
+function usd(microUsd: string | number): string {
+  return `$${decimal(BigInt(microUsd), 1_000_000n, 6)}`;
+}
+
+function duration(ms: number): string {
+  const [unit, unitMs] = ms >= 86_400_000 ? ["day", 86_400_000] as const
+    : ms >= 3_600_000 ? ["hour", 3_600_000] as const
+      : ms >= 60_000 ? ["minute", 60_000] as const : ["second", 1_000] as const;
+  const value = decimal(BigInt(ms), BigInt(unitMs), 3);
+  return `${value} ${unit}${value === "1" ? "" : "s"}`;
+}
+
 function priceResult(snapshot: EvidenceSnapshot, intent: TradeIntent, policy: PriceRule): PriceResult {
   const { candidate, quote, referencePrice, evaluatedAt } = snapshot;
   const observations = [quote, referencePrice].filter((evidence) => evidence != null);
@@ -433,8 +453,8 @@ function priceResult(snapshot: EvidenceSnapshot, intent: TradeIntent, policy: Pr
   const gap = difference < 0n ? -difference : difference;
   const exceedsMaximum = gap * 10_000n > scaledReference * BigInt(policy.maxDeviationBps);
   const format = ({ numerator, denominator }: NonNullable<ReturnType<typeof priceFraction>>) =>
-    denominator === 1n ? numerator.toString() : `${numerator}/${denominator}`;
-  const explanation = `The absolute deviation between quote ${format(quoted)} and CoinGecko reference ${format(reference)} (micro-USD per output token) ${exceedsMaximum ? "exceeds" : "is within"} the approved maximum of ${policy.maxDeviationBps} bps.`;
+    `$${decimal(numerator, denominator * 1_000_000n, numerator >= denominator * 10_000n ? 4 : 10)}`;
+  const explanation = `Quote ${format(quoted)} vs ${format(reference)} CoinGecko reference per output token: deviation ${decimal(gap * 10_000n, scaledReference, 2)} bps, max ${policy.maxDeviationBps} bps.`;
   return exceedsMaximum
     ? { ...base, status: "fail", severity: "hard", explanation }
     : { ...base, status: "pass", explanation };
@@ -563,7 +583,7 @@ function liquidityResult(snapshot: EvidenceSnapshot, intent: TradeIntent, policy
     };
   }
   const belowMinimum = BigInt(routed.reserve.value) < BigInt(policy.minReserveMicroUsd);
-  const explanation = `CoinGecko reserve ${routed.reserve.value} micro-USD for routed pool ${routed.pool} is ${belowMinimum ? "below" : "at or above"} the approved minimum of ${policy.minReserveMicroUsd} micro-USD.`;
+  const explanation = `CoinGecko reserve ${usd(routed.reserve.value)} for routed pool ${routed.pool} is ${belowMinimum ? "below" : "at or above"} the approved minimum of ${usd(policy.minReserveMicroUsd)}.`;
   return belowMinimum
     ? { ...base, status: "fail", severity: "hard", explanation }
     : { ...base, status: "pass", explanation };
@@ -625,11 +645,11 @@ function tradeCapResult(
   if (valuation.issue !== undefined) {
     return {
       ...base, status: "unknown", missingEvidence: valuation.issue,
-      explanation: `Cannot check the approved per-trade cap of ${rule.maxSpendMicroUsd} micro-USD: ${valuation.issue}`,
+      explanation: `Cannot check the approved per-trade cap of ${usd(rule.maxSpendMicroUsd)}: ${valuation.issue}`,
     };
   }
   const exceedsMaximum = BigInt(valuation.value) > BigInt(rule.maxSpendMicroUsd);
-  const explanation = `Candidate spend of ${valuation.value} micro-USD ${exceedsMaximum ? "exceeds" : "is within"} the approved per-trade cap of ${rule.maxSpendMicroUsd} micro-USD.`;
+  const explanation = `Candidate spend of ${usd(valuation.value)} ${exceedsMaximum ? "exceeds" : "is within"} the approved per-trade cap of ${usd(rule.maxSpendMicroUsd)}.`;
   return exceedsMaximum
     ? { ...base, status: "fail", severity: "hard", explanation }
     : { ...base, status: "pass", explanation };
@@ -731,8 +751,12 @@ function ageResult(snapshot: EvidenceSnapshot, intent: TradeIntent, rule: AgeRul
       return unknown("The creation time is missing, invalid, or later than the retrieval time.", observations);
     }
     const tooYoung = age < rule.minAgeMs;
+    const actual = duration(age);
+    const minimum = duration(rule.minAgeMs);
+    const difference = actual === minimum && age !== rule.minAgeMs
+      ? ` (difference: ${Math.abs(age - rule.minAgeMs)} ms)` : "";
     return tokenRuleOutcome(rule.id, tooYoung,
-      `The ${label} for ${subject} is ${age} ms, ${tooYoung ? "below" : "at or above"} the approved minimum of ${rule.minAgeMs} ms.`,
+      `The ${label} for ${subject} is ${actual}, ${tooYoung ? "below" : "at or above"} the approved minimum of ${minimum}${difference}.`,
       observations);
   };
 
@@ -837,8 +861,12 @@ function tokenMetricResult(snapshot: EvidenceSnapshot, intent: TradeIntent, rule
     ? rule.maxTop10HolderPercentage : rule.maxDeveloperHoldingPercentage;
   const fails = score ? evidence.value < limit : evidence.value > limit;
   const comparison = score ? (fails ? "below" : "at or above") : (fails ? "above" : "at or below");
+  const round = (value: number) => Number(value.toFixed(2));
+  const sameWhenRounded = evidence.value !== limit && round(evidence.value) === round(limit);
+  const observed = sameWhenRounded ? evidence.value : round(evidence.value);
+  const threshold = sameWhenRounded ? limit : round(limit);
   return tokenRuleOutcome(rule.id, fails,
-    `CoinGecko ${field} for candidate Mint ${candidate.value} is ${evidence.value} ${unit}, ${comparison} the approved ${score ? "minimum" : "maximum"} of ${limit} ${unit}.`,
+    `CoinGecko ${field} for candidate Mint ${candidate.value} is ${observed} ${unit}, ${comparison} the approved ${score ? "minimum" : "maximum"} of ${threshold} ${unit}.`,
     observations);
 }
 

@@ -97,11 +97,13 @@ export function createJupiterClient({
   fetch = globalThis.fetch,
   clock = () => new Date(),
   env = process.env,
+  buildOptions,
 }: {
   takerPublicKey: string;
   fetch?: typeof globalThis.fetch;
   clock?: () => Date;
   env?: Readonly<Record<string, string | undefined>>;
+  buildOptions?: Readonly<{ maxAccounts?: number; dexes?: string }>;
 }): JupiterClient {
   if (!isSolanaAddress(takerPublicKey)) throw new TypeError("Jupiter requires a valid Solana taker public key.");
   const key = env.JUPITER_API_KEY?.trim();
@@ -114,6 +116,8 @@ export function createJupiterClient({
       const query = new URLSearchParams({
         inputMint: intent.inputMint, outputMint: intent.outputMint, amount: intent.amount.value, taker: takerPublicKey,
       });
+      if (buildOptions?.maxAccounts !== undefined) query.set("maxAccounts", String(buildOptions.maxAccounts));
+      if (buildOptions?.dexes !== undefined) query.set("dexes", buildOptions.dexes);
       const result = await get(buildPath, query);
       if (result.status === "unavailable") return { quote: result, instructions: result, route: result };
       const { retrievedAt } = result;
@@ -127,6 +131,8 @@ export function createJupiterClient({
       const route = instructions.status === "observed" ? { ...readRoute(payload.routePlan, key), retrievedAt } : instructions;
       if (!Object.hasOwn(payload, "outAmount")) {
         query.delete("taker");
+        query.delete("maxAccounts");
+        query.delete("dexes");
         const order = await get(orderPath, query);
         const reason = order.status === "unavailable" ? `Jupiter Build outAmount is missing. ${order.reason}`
           : "Jupiter Build outAmount is missing; the separate Jupiter Order Quote is not bound to the Swap Candidate.";

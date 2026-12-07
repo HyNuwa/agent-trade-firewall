@@ -15,13 +15,13 @@ See [spec](../spec.md) → Demo.
 
 **Status:** ready-for-agent
 
-- [ ] The demo policy enables `R-IDENTITY`, `R-PRICE`, `R-TRADE-CAP`, `R-MINT-AUTHORITY`, `R-FREEZE-AUTHORITY`, `R-TRUST`, `R-HOLDERS`, `R-DEVELOPER`, `R-LIQUIDITY`, `R-AGE` and `R-PROGRAMS`. Thresholds are explicit demo values documented in the README, not production defaults. They are chosen so that canonical BONK passes (GT score about 59, top-10 share about 41% on 2026-12-07).
-- [ ] `R-HONEYPOT` is **not** enabled in the Solana demo policy. The README explains why: CoinGecko reports the honeypot signal as unknown on Solana, and on Solana the equivalent sell-blocking risks are an active mint authority and an active freeze authority, which are enforced. The demo output may show the honeypot observation as informational.
-- [ ] The healthy scenario is a small SOL → **canonical BONK** (`DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263`) swap through Jupiter. It sits next to the look-alike: same ticker, real Mint allowed, look-alike Mint blocked. USDC is no longer the healthy target, because its mint and freeze authorities are active and would correctly fail those rules.
-- [ ] The look-alike scenario still blocks on `R-IDENTITY`, and also reports its safety and market Rule Results from real token info and pools.
-- [ ] The young pump.fun scenario gathers token info, pools and a Jupiter candidate when a route exists. Its verdict follows the real data, which is most likely `block` on `R-AGE`, `R-TRUST` or `R-LIQUIDITY`. Unavailable facts stay `unknown`.
-- [ ] The demo shows at least one `escalate` that comes from unknown Evidence, not only from a missing CoinGecko ID. If no live scenario produces one, the demo explains which unknown fact caused it.
-- [ ] Each rule's explanation prints human-readable decimal values with units (for example `$0.9968 vs $1.0009 reference, deviation 41 bps, max 50 bps`). Exact rationals stay in the structured Evidence.
-- [ ] The demo test does not fail on unrelated stderr warnings. It asserts that stdout content and the exit code are correct, and that stderr contains no error or key material.
-- [ ] Committed recordings are recaptured with the keyless `--public` mode so `npm run demo` reproduces every verdict offline. Ticket 12 replaces them with a Pro capture.
-- [ ] `npm test`, `npm run typecheck` and all demos pass. The README's demo walkthrough matches the new output.
+- [x] The demo policy enables `R-IDENTITY`, `R-PRICE`, `R-TRADE-CAP`, `R-MINT-AUTHORITY`, `R-FREEZE-AUTHORITY`, `R-TRUST`, `R-HOLDERS`, `R-DEVELOPER`, `R-LIQUIDITY`, `R-AGE` and `R-PROGRAMS`. Thresholds are explicit demo values documented in the README, not production defaults. They are chosen so that canonical BONK passes (GT score about 59, top-10 share about 41% on 2026-12-07).
+- [x] `R-HONEYPOT` is **not** enabled in the Solana demo policy. The README explains why: CoinGecko reports the honeypot signal as unknown on Solana, and on Solana the equivalent sell-blocking risks are an active mint authority and an active freeze authority, which are enforced. The demo output may show the honeypot observation as informational.
+- [x] The healthy scenario is a small SOL → **canonical BONK** (`DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263`) swap through Jupiter. It sits next to the look-alike: same ticker, real Mint allowed, look-alike Mint blocked. USDC is no longer the healthy target, because its mint and freeze authorities are active and would correctly fail those rules.
+- [x] The look-alike scenario still blocks on `R-IDENTITY`, and also reports its safety and market Rule Results from real token info and pools.
+- [x] The young pump.fun scenario gathers token info, pools and a Jupiter candidate when a route exists. Its verdict follows the real data, which is most likely `block` on `R-AGE`, `R-TRUST` or `R-LIQUIDITY`. Unavailable facts stay `unknown`.
+- [x] The demo shows at least one `escalate` that comes from unknown Evidence, not only from a missing CoinGecko ID. If no live scenario produces one, the demo explains which unknown fact caused it.
+- [x] Each rule's explanation prints human-readable decimal values with units (for example `$0.9968 vs $1.0009 reference, deviation 41 bps, max 50 bps`). Exact rationals stay in the structured Evidence.
+- [x] The demo test does not fail on unrelated stderr warnings. It asserts that stdout content and the exit code are correct, and that stderr contains no error or key material.
+- [x] Committed recordings are recaptured with the keyless `--public` mode so `npm run demo` reproduces every verdict offline. Ticket 12 replaces them with a Pro capture.
+- [x] `npm test`, `npm run typecheck` and all demos pass. The README's demo walkthrough matches the new output.

@@ -90,6 +90,7 @@ function readTrader(row: unknown, apiKey?: string): TopTrader | Unavailable {
 type CoinGeckoOptions = {
   clock?: () => Date;
   publicApi?: boolean;
+  beforeOnchainRequest?: () => Promise<void>;
 } & (
   | { mode?: "live"; fetch?: typeof globalThis.fetch; env?: Readonly<Record<string, string | undefined>> }
   | { mode: "recorded"; fetch: typeof globalThis.fetch }
@@ -104,6 +105,7 @@ export function createCoinGeckoClient(options: CoinGeckoOptions = {}): CoinGecko
   const headers: Record<string, string> = apiKey ? { "x-cg-pro-api-key": apiKey } : {};
 
   async function requestJson(locator: string) {
+    if (options.beforeOnchainRequest && locator.startsWith("/onchain/")) await options.beforeOnchainRequest();
     const { retrievedAt, ...outcome } = await getProviderJson(fetch, clock, "CoinGecko", coinGeckoUrl(locator, publicApi), headers);
     return { outcome, timestamp: { meaning: "retrieved-at", value: retrievedAt } } as const;
   }

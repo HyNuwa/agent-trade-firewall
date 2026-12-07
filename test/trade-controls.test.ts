@@ -89,7 +89,7 @@ test("R-TRADE-CAP (story 16) passes at the cap and hard-blocks one micro-USD abo
   assert.deepEqual(equal.ruleResults[1], {
     ruleId: "R-TRADE-CAP",
     status: "pass",
-    explanation: "Candidate spend of 30000000 micro-USD is within the approved per-trade cap of 30000000 micro-USD.",
+    explanation: "Candidate spend of $30 is within the approved per-trade cap of $30.",
     observations: [candidate, orderValue],
   });
 
@@ -101,7 +101,7 @@ test("R-TRADE-CAP (story 16) passes at the cap and hard-blocks one micro-USD abo
     ruleId: "R-TRADE-CAP",
     status: "fail",
     severity: "hard",
-    explanation: "Candidate spend of 30000001 micro-USD exceeds the approved per-trade cap of 30000000 micro-USD.",
+    explanation: "Candidate spend of $30.000001 exceeds the approved per-trade cap of $30.",
     observations: [candidate, above],
   });
   assert.equal(evaluate(intent, approve({ ...capRule, maxSpendMicroUsd: 30_000_001 })).verdict, "allow");

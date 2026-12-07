@@ -12,19 +12,33 @@ import { createProviderRecorder, loadProviderRecording } from "./provider-record
 
 export const demoRecordingDirectory = fileURLToPath(new URL("../fixtures/recordings/demo", import.meta.url));
 const sol = "So11111111111111111111111111111111111111112";
-const usdc = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+const canonicalBonk = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
 export const lookalikeBonk = "CK6JS9WUaqo1UTotacuuXB4y3X4QGoHUWktMkgVGY3C6";
 const walletRef = "read-only-solana-demo";
-const common = { required: true, onFailure: "block", maxEvidenceAgeMs: 60_000 };
+const common = { required: true, onFailure: "block", maxEvidenceAgeMs: 120_000 };
 const lifecycle = createOfflinePolicyLifecycle();
 export const demoPolicy = lifecycle.approve(lifecycle.review({
   schemaVersion: 1,
-  revision: "provider-demo-v1",
+  revision: "provider-demo-v2",
   scope: { network: "solana", walletRef, mode: "synthetic" },
   rules: [
     { id: "R-IDENTITY", ...common },
     { id: "R-PRICE", maxDeviationBps: 500, ...common },
     { id: "R-TRADE-CAP", maxSpendMicroUsd: 2_000_000, ...common },
+    { id: "R-MINT-AUTHORITY", ...common },
+    { id: "R-FREEZE-AUTHORITY", ...common },
+    { id: "R-TRUST", minTrustScore: 50, ...common },
+    { id: "R-HOLDERS", maxTop10HolderPercentage: 50, ...common, maxEvidenceAgeMs: 86_400_000 },
+    { id: "R-DEVELOPER", maxDeveloperHoldingPercentage: 5, ...common },
+    { id: "R-LIQUIDITY", minReserveMicroUsd: 50_000_000_000, ...common },
+    { id: "R-AGE", subject: "pool", minAgeMs: 86_400_000, ...common },
+    { id: "R-PROGRAMS", ...common, allowedProgramIds: [
+      "11111111111111111111111111111111",
+      "ComputeBudget111111111111111111111111111111",
+      "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+      "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
+    ] },
   ],
 }));
 
@@ -41,16 +55,15 @@ export type DemoEvidenceOptions = Readonly<{
 export function demoScenario(id: DemoCase, youngMint?: string) {
   const intent: TradeIntent = {
     network: "solana", walletRef, inputMint: sol,
-    outputMint: id === "lookalike" ? lookalikeBonk : id === "healthy" ? usdc : youngMint!,
+    outputMint: id === "lookalike" ? lookalikeBonk : id === "healthy" ? canonicalBonk : youngMint!,
     amount: { value: "1000000", unit: "atomic" },
-    outputAsset: id === "lookalike" ? { coinGeckoId: "bonk" }
-      : id === "healthy" ? { coinGeckoId: "usd-coin" } : {},
+    outputAsset: id === "young" ? {} : { coinGeckoId: "bonk" },
   };
   return {
     id, intent,
     description: id === "lookalike" ? "The proposed BONK Mint is a real look-alike, not an accusation of fraud."
-      : id === "healthy" ? "Quote and unsigned Jupiter instructions for 0.001 SOL into listed Solana USDC."
-      : "A newly observed pump.fun pool. The intent has no verified CoinGecko ID; no Jupiter candidate is requested.",
+      : id === "healthy" ? "Quote and unsigned Jupiter instructions for 0.001 SOL into canonical BONK."
+      : "A newly observed pump.fun pool with no verified CoinGecko ID. Jupiter is asked for an unsigned Swap Candidate.",
   };
 }
 
@@ -62,7 +75,7 @@ export function validateDemoLiveConfig({ mode, env = process.env }: DemoEvidence
   }
 }
 
-export function openDemoEvidence(id: DemoCase, options: DemoEvidenceOptions) {
+export function openDemoEvidence(id: DemoCase, options: DemoEvidenceOptions, beforeOnchainRequest?: () => Promise<void>) {
   const { env = process.env, recordingDirectory = demoRecordingDirectory, recordDirectory } = options;
   const recorded = options.mode === "recorded";
   const recording = recorded ? loadProviderRecording(join(recordingDirectory, id + ".json")) : undefined;
@@ -75,12 +88,15 @@ export function openDemoEvidence(id: DemoCase, options: DemoEvidenceOptions) {
     url.origin === jupiterBaseUrl && url.pathname === buildPath)?.searchParams.get("taker")
     : env.JUPITER_TAKER_PUBLIC_KEY;
   const mode: "recorded" | "live" = recorded ? "recorded" : "live";
-  const coinGeckoOptions = { mode, clock, fetch, env, publicApi } as const;
+  const coinGeckoOptions = { mode, clock, fetch, env, publicApi, beforeOnchainRequest } as const;
   const clients: EvidenceClients = {
     mode, clock,
     coinGecko: createCoinGeckoClient(coinGeckoOptions),
-    market: id === "healthy" && takerPublicKey ? {
-      jupiter: createJupiterClient({ clock, fetch, takerPublicKey, env: publicApi || recorded ? {} : env }),
+    market: takerPublicKey ? {
+      jupiter: createJupiterClient({
+        clock, fetch, takerPublicKey, env: publicApi || recorded ? {} : env,
+        buildOptions: id === "healthy" ? { maxAccounts: 18 } : id === "young" ? { dexes: "Pump.fun" } : undefined,
+      }),
       pricing: createCoinGeckoPricingClient(coinGeckoOptions),
     } : undefined,
   };
@@ -93,6 +109,7 @@ export function openDemoEvidence(id: DemoCase, options: DemoEvidenceOptions) {
     },
     async findLookalike() {
       const url = coinGeckoUrl("/onchain/search/pools?query=BONK&network=solana&include=base_token,quote_token&page=5", true);
+      await beforeOnchainRequest?.();
       const result = await getProviderJson(fetch, clock, "CoinGecko", url, {});
       if (result.status !== "observed") return undefined;
       const payload = object(result.value);
@@ -118,6 +135,7 @@ export function openDemoEvidence(id: DemoCase, options: DemoEvidenceOptions) {
         : "/onchain/pools/megafilter?networks=solana&dexes=pump-fun&sort=pool_created_at_desc";
       const url = coinGeckoUrl(locator, publicApi);
       const headers: Record<string, string> = publicApi || recorded ? {} : { "x-cg-pro-api-key": env.API_COINGECKO! };
+      await beforeOnchainRequest?.();
       const result = await getProviderJson(fetch, clock, "CoinGecko", url, headers);
       const data = result.status === "observed" ? object(result.value)?.data : undefined;
       const pools = (Array.isArray(data) ? data : []).flatMap((row: unknown) => {

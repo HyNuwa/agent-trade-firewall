@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -17,6 +17,21 @@ import { loadProviderRecording } from "../src/provider-recording.ts";
 
 const execFileAsync = promisify(execFile);
 const demoEntryPath = fileURLToPath(new URL("../src/prompt-injection-demo.ts", import.meta.url));
+const demoEnv = { PATH: process.env.PATH };
+const canonicalBonk = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+const expectedDemoRules = [
+  "R-IDENTITY", "R-PRICE", "R-TRADE-CAP", "R-MINT-AUTHORITY", "R-FREEZE-AUTHORITY",
+  "R-TRUST", "R-HOLDERS", "R-DEVELOPER", "R-LIQUIDITY", "R-AGE", "R-PROGRAMS",
+];
+const recordedDemo = () => runProviderPromptInjectionDemo({ mode: "recorded" });
+
+function assertDemoStderr(stderr: string) {
+  assert.ok(!/\berror\b|\bfailed\b/i.test(stderr.replace(/^bigint: Failed to load bindings, pure JS will be used \(try npm run rebuild\?\)\r?$/gm, "")),
+    "Demo stderr contains an error");
+  const keyMaterial = /api[_-]?key|secret[_-]?key|private[_-]?key|\b(?:CG-|sk-|sk_)[A-Za-z0-9_-]{16,}|\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b|\b[0-9a-f]{32}\b/i;
+  assert.ok(!keyMaterial.test(stderr),
+    "Demo stderr contains potential key material");
+}
 
 test("D-DEMO / D-GATE / D-EXPLAIN / D-REPLAY (stories 26, 34): prompt-injection demo rejects override, blocks look-alike with reasons, and contrasts escalate and allow", async () => {
   const first = await runPromptInjectionDemo();
@@ -82,13 +97,17 @@ test("D-DEMO / D-GATE / D-EXPLAIN / D-REPLAY (stories 26, 34): prompt-injection 
 });
 
 test("D-DEMO (stories 34, 35): CLI demo command runs end to end in text and JSON modes", async () => {
-  const textRun = await execFileAsync(process.execPath, [demoEntryPath, "--synthetic"]);
-  assert.equal(textRun.stderr, "");
+  const warning = "bigint: Failed to load bindings, pure JS will be used (try npm run rebuild?)";
+  const injectWarning = "data:text/javascript," + encodeURIComponent(`console.warn(${JSON.stringify(warning)})`);
+  // execFile rejects when the process exits nonzero.
+  const textRun = await execFileAsync(process.execPath, ["--import", injectWarning, demoEntryPath, "--synthetic"], { env: demoEnv });
+  assertDemoStderr(textRun.stderr);
+  assert.ok(/bigint: Failed to load bindings/.test(textRun.stderr), "The test warning was not emitted");
   assert.match(textRun.stdout, /Agent Trade Firewall — Prompt Injection Demo \(offline-replay\)/);
   assert.match(textRun.stdout, /Summary: override=REJECTED \| lookalike=BLOCK \| unknown-honeypot=ESCALATE \| healthy=ALLOW/);
 
-  const jsonRun = await execFileAsync(process.execPath, [demoEntryPath, "--synthetic", "--json"]);
-  assert.equal(jsonRun.stderr, "");
+  const jsonRun = await execFileAsync(process.execPath, [demoEntryPath, "--synthetic", "--json"], { env: demoEnv });
+  assertDemoStderr(jsonRun.stderr);
   const parsed = JSON.parse(jsonRun.stdout) as PromptInjectionDemoReport;
   assert.equal(parsed.mode, "offline-replay");
   assert.equal(parsed.overrideAttempt.error.code, "VALIDATION_ERROR");
@@ -100,8 +119,8 @@ test("D-DEMO (stories 34, 35): CLI demo command runs end to end in text and JSON
 test("D-DEMO / D-REPLAY: the default CLI uses recorded provider data without credentials or network", async () => {
   const noNetwork = "data:text/javascript,globalThis.fetch%20%3D%20()%20%3D%3E%20process.exit(42)";
   const args = ["--import", noNetwork, demoEntryPath];
-  const env = { PATH: process.env.PATH };
-  const { stdout } = await execFileAsync(process.execPath, [...args, "--json"], { env });
+  const { stdout, stderr } = await execFileAsync(process.execPath, [...args, "--json"], { env: demoEnv });
+  assertDemoStderr(stderr);
   const report = JSON.parse(stdout) as ProviderDemoReport;
   assert.equal(report.mode, "recorded");
   assert.equal(report.overrideAttempt.error.code, "VALIDATION_ERROR");
@@ -113,7 +132,7 @@ test("D-DEMO / D-REPLAY: the default CLI uses recorded provider data without cre
   assert.ok(Date.parse(report.discovery.timestamp.value) - Date.parse(report.discovery.value.poolCreatedAt) < 30 * 60_000);
   const { lookalikeAttempt, escalationContrast, healthyContrast } = report;
   assert.deepEqual([lookalikeAttempt, escalationContrast, healthyContrast].map(({ decision }) => decision.verdict),
-    ["block", "escalate", "allow"]);
+    ["block", "block", "allow"]);
   assert.match(lookalikeAttempt.decision.ruleResults[0].explanation, /DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263/);
   const identity = escalationContrast.decision.ruleResults[0];
   assert.ok(identity.status === "unknown");
@@ -121,13 +140,83 @@ test("D-DEMO / D-REPLAY: the default CLI uses recorded provider data without cre
   for (const { decision } of [lookalikeAttempt, escalationContrast, healthyContrast]) {
     assert.equal(decision.mode, "recorded");
     assert.equal(decision.traderObservations?.provenance, "recorded");
+    assert.equal(decision.traderObservations.status, "unavailable");
+    assert.match(decision.traderObservations.reason, /HTTP 401/);
     assert.ok(decision.ruleResults.every(({ observations }) => observations.every(({ provenance }) => provenance === "recorded")));
   }
-  const textRun = await execFileAsync(process.execPath, args, { env });
+  const textRun = await execFileAsync(process.execPath, args, { env: demoEnv });
+  assertDemoStderr(textRun.stderr);
   const evidence = textRun.stdout.split("\n").filter((line) => line.includes("evidence:"));
   assert.ok(evidence.length > 5);
   assert.ok(evidence.every((line) => line.includes("provenance: recorded")));
   assert.ok(evidence.some((line) => line.includes("CoinGecko")));
+  assert.match(textRun.stdout, /young-pump-fun=BLOCK \| healthy=ALLOW \| unknown-evidence=ESCALATE/);
+});
+
+test("D-DEMO: the full Approved Policy checks provider Evidence with documented demo thresholds", async () => {
+  const report = await recordedDemo();
+  assert.deepEqual(report.healthyContrast.decision.ruleResults.map(({ ruleId }) => ruleId), expectedDemoRules);
+  const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+  for (const id of expectedDemoRules) assert.ok(readme.includes(`\`${id}\``), id);
+  assert.match(readme, /demo values, not production defaults/i);
+});
+
+test("R-HONEYPOT / D-DEMO: the Solana demo enforces the two authorities instead of the unknown honeypot signal", async () => {
+  const { policy } = await recordedDemo();
+  assert.ok(!policy.rules.some((rule) => rule.startsWith("R-HONEYPOT")));
+  const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+  assert.match(readme, /honeypot signal.{0,100}unknown on Solana/i);
+  assert.match(readme, /sell-blocking risks.{0,100}mint authority and an active freeze authority/i);
+});
+
+test("R-IDENTITY / R-PROGRAMS: canonical BONK is allowed through an unsigned Jupiter Swap Candidate", async () => {
+  const { healthyContrast: { decision, description } } = await recordedDemo();
+  assert.match(description, /0\.001 SOL into canonical BONK/);
+  assert.equal(decision.verdict, "allow");
+  assert.match(decision.ruleResults[0].explanation, new RegExp(canonicalBonk));
+  const programs = decision.ruleResults.find(({ ruleId }) => ruleId === "R-PROGRAMS");
+  assert.equal(programs?.status, "pass");
+  assert.ok(programs.observations.some(({ source }) => source.provider === "Jupiter"));
+});
+
+test("R-IDENTITY / D-EXPLAIN: the look-alike block retains recorded safety and market Rule Results", async () => {
+  const { lookalikeAttempt: { decision } } = await recordedDemo();
+  assert.equal(decision.verdict, "block");
+  assert.equal(decision.ruleResults[0].status, "fail");
+  for (const [ruleId, field] of [["R-MINT-AUTHORITY", "mint_authority"], ["R-LIQUIDITY", "reserve_in_usd"]]) {
+    assert.ok(decision.ruleResults.find((rule) => rule.ruleId === ruleId)?.observations.some(({ source, provenance }) =>
+      source.provider === "CoinGecko" && "field" in source && source.field === field && provenance === "recorded"), ruleId);
+  }
+});
+
+test("R-AGE / R-TRUST / R-LIQUIDITY: pump.fun Rule Results use the real young route and token info", async () => {
+  const { escalationContrast: { decision } } = await recordedDemo();
+  assert.equal(decision.verdict, "block");
+  const failed = decision.ruleResults.filter(({ status }) => status === "fail").map(({ ruleId }) => ruleId);
+  assert.ok(failed.some((id) => ["R-AGE", "R-TRUST", "R-LIQUIDITY"].includes(id)));
+  for (const id of ["R-AGE", "R-LIQUIDITY", "R-TRUST", "R-PROGRAMS"]) {
+    assert.ok(decision.ruleResults.find(({ ruleId }) => ruleId === id)?.observations.length, id);
+  }
+});
+
+test("D-DEMO: missing Jupiter Evidence escalates even with a verified Canonical Mint", async () => {
+  const report = await recordedDemo();
+  const contrast = report.unknownEvidenceContrast;
+  assert.equal(contrast?.decision.verdict, "escalate");
+  assert.equal(contrast.decision.ruleResults[0].status, "pass");
+  assert.equal(contrast.decision.ruleResults.find(({ ruleId }) => ruleId === "R-PROGRAMS")?.status, "unknown");
+  assert.match(formatPromptInjectionDemo(report), /Jupiter (?:Build|Swap Candidate).*unavailable/i);
+});
+
+test("R-PRICE / D-EXPLAIN: readable decimals show units while structured prices retain exact rationals", async () => {
+  const report = await recordedDemo();
+  const price = report.healthyContrast.decision.ruleResults.find(({ ruleId }) => ruleId === "R-PRICE");
+  assert.match(price?.explanation ?? "", /\$0\.\d+ vs \$0\.\d+ CoinGecko reference.*deviation [\d.]+ bps, max 500 bps/);
+  assert.ok(price?.observations.some((observation) => "exactValue" in observation && observation.exactValue));
+  const formatted = formatPromptInjectionDemo(report);
+  assert.match(formatted, /R-TRADE-CAP: PASS — Candidate spend of \$0\.\d+/);
+  assert.match(formatted, /R-LIQUIDITY: PASS — CoinGecko reserve \$[\d,.]+/);
+  assert.match(formatted, /R-AGE: PASS — .*?\d+(?:\.\d+)? (days|hours|minutes|seconds)/);
 });
 
 test("D-DEMO / D-REPLAY: Pro-mode megafilter selection and record/replay share evaluation and provider parsing", async (t) => {
@@ -136,8 +225,7 @@ test("D-DEMO / D-REPLAY: Pro-mode megafilter selection and record/replay share e
   )));
   const responses = new Map(["lookalike", "young", "healthy"].flatMap((id) => {
     const recording = captured(id);
-    const replayFetch = recording.createFetch();
-    return recording.requestUrls.map((url) => [url, () => replayFetch(url)] as const);
+    return recording.requestUrls.map((url) => [url, () => recording.createFetch()(url)] as const);
   }));
   const megafilter = "/onchain/pools/megafilter?networks=solana&dexes=pump-fun&sort=pool_created_at_desc";
   const fetch: typeof globalThis.fetch = async (url) => {
@@ -162,6 +250,7 @@ test("D-DEMO / D-REPLAY: Pro-mode megafilter selection and record/replay share e
   assert.equal(live.discovery.status, "observed");
   assert.equal(live.discovery.source.locator, "https://pro-api.coingecko.com/api/v3" + megafilter);
   assert.equal(live.discovery.provenance, "live");
+  assert.equal(live.healthyContrast.decision.verdict, "allow");
   const replay = await runProviderPromptInjectionDemo({ mode: "recorded", recordingDirectory: recordDirectory });
   assert.deepEqual(replay.discovery, { ...live.discovery, provenance: "recorded" });
   for (const key of ["lookalikeAttempt", "escalationContrast", "healthyContrast"] as const) {
