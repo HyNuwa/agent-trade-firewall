@@ -454,7 +454,11 @@ function priceResult(snapshot: EvidenceSnapshot, intent: TradeIntent, policy: Pr
   const exceedsMaximum = gap * 10_000n > scaledReference * BigInt(policy.maxDeviationBps);
   const format = ({ numerator, denominator }: NonNullable<ReturnType<typeof priceFraction>>) =>
     `$${decimal(numerator, denominator * 1_000_000n, numerator >= denominator * 10_000n ? 4 : 10)}`;
-  const explanation = `Quote ${format(quoted)} vs ${format(reference)} CoinGecko reference per output token: deviation ${decimal(gap * 10_000n, scaledReference, 2)} bps, max ${policy.maxDeviationBps} bps.`;
+  const roundedDeviation = decimal(gap * 10_000n, scaledReference, 2);
+  const limit = String(policy.maxDeviationBps);
+  const displayedDeviation = exceedsMaximum && (roundedDeviation === limit || roundedDeviation.startsWith("<"))
+    ? `>${limit}` : roundedDeviation;
+  const explanation = `Quote ${format(quoted)} vs ${format(reference)} CoinGecko reference per output token: deviation ${displayedDeviation} bps, max ${limit} bps.`;
   return exceedsMaximum
     ? { ...base, status: "fail", severity: "hard", explanation }
     : { ...base, status: "pass", explanation };

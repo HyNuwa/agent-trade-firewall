@@ -104,6 +104,19 @@ test("R-PRICE (2): the absolute gap below market also blocks just outside the bo
   assert.equal(evaluate(intent, approve(100)).verdict, "block");
 });
 
+for (const [limit, quotedPrice] of [[100, "10100001"], [0, "10000001"]] as const) {
+  test(`R-PRICE / D-EXPLAIN: a deviation of ${limit}.001 bps is shown beyond the ${limit} bps limit`, () => {
+    const exactQuote = { ...quote, value: quotedPrice };
+    const exactReference = { ...referencePrice, value: "10000000" };
+    const decision = createOfflineEvaluator({ ...snapshot, quote: exactQuote, referencePrice: exactReference })(intent, approve(limit));
+    assert.equal(decision.verdict, "block");
+    const price = decision.ruleResults[1];
+    assert.equal(price.status, "fail");
+    assert.match(price.explanation, new RegExp(`deviation >${limit} bps, max ${limit} bps`));
+    assert.deepEqual(price.observations, [exactQuote, exactReference]);
+  });
+}
+
 test("R-PRICE (2): unusable quotes and references retain their evidence and escalate", () => {
   const cases = [
     [{ referencePrice: undefined }, /reference.*missing/i],
