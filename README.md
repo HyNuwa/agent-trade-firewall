@@ -2,7 +2,7 @@
 
 Agent Trade Firewall is a planned pre-signing policy gate for AI agents that propose Solana swaps. The agent proposes a trade; deterministic rules evaluate the quote, token, route, and transaction against an operator-approved policy. The decision explains whether the candidate may proceed, must stop, or needs human review.
 
-> **Current status: offline replay only — policy approval, 13 deterministic rules, MCP server, Solana Agent Kit plugin, and prompt-injection demo.** This checkout runs end to end against local synthetic fixtures (`fixtures/replay.json`) with no network calls, no API keys, and no wallet signer. It exercises `R-IDENTITY`, `R-PRICE`, `R-LIQUIDITY`, `R-SIZE`, `R-AGE`, `R-MINT-AUTHORITY`, `R-FREEZE-AUTHORITY`, `R-HONEYPOT`, `R-TRUST`, `R-HOLDERS`, `R-DEVELOPER`, `R-TRADE-CAP`, and `R-PROGRAMS`. It does **not** fetch live CoinGecko/Jupiter/Solana data, call an LLM at signing time, sign or broadcast transactions, or write Squads proposals. No verdict here authorizes signing a real transaction.
+> **Current status: offline replay and opt-in live identity checks.** The demos run end to end against local synthetic fixtures (`fixtures/replay.json`) with no network calls, API keys, or wallet signer. The [live MCP path](#run-the-live-mcp-identity-check) fetches only the Canonical Mint from CoinGecko Pro. This checkout does **not** fetch live quotes or Solana RPC data, call an LLM at signing time, sign or broadcast transactions, or write Squads proposals. No verdict here authorizes signing a real transaction.
 
 ## Quickstart (offline replay)
 
@@ -34,7 +34,7 @@ npm run agent-kit:demo
 | Area | Observed in this checkout (offline replay) | Not live / not implemented yet |
 | --- | --- | --- |
 | Policy engine | 13 deterministic rules (`R-IDENTITY`, `R-PRICE`, `R-LIQUIDITY`, `R-SIZE`, `R-AGE`, `R-MINT-AUTHORITY`, `R-FREEZE-AUTHORITY`, `R-HONEYPOT`, `R-TRUST`, `R-HOLDERS`, `R-DEVELOPER`, `R-TRADE-CAP`, `R-PROGRAMS`) and explicit revision approval (`src/policy.ts`, `src/evaluate.ts`) | `R-TRADERS`, `R-DAILY-CAP`, `R-SIMULATION`, `D-ALTERNATIVE`, live LLM policy compiler, persistent policy store, operator auth |
-| Market & chain data | Local synthetic fixtures (`fixtures/replay.json`) modeling CoinGecko and candidate observations with explicit `synthetic` provenance | Live CoinGecko API, Jupiter quote API, and Solana RPC calls |
+| Market & chain data | Local synthetic fixtures and opt-in live CoinGecko Pro identity Evidence | Other live CoinGecko Evidence, Jupiter quotes, and Solana RPC calls |
 | Developer surfaces | Stdio MCP `evaluate` tool (`npm run mcp:server`, `npm run mcp:demo`) and Solana Agent Kit `firewall_trade` plugin (`npm run agent-kit:demo`) sharing one evaluator | Production transport hardening, persistent decision audit log (`D-AUDIT`) |
 | Signing & escalation | `block` and `escalate` refuse progression; `allow` returns a structured decision only; replay wallet/RPC stubs throw if touched | Real wallet signing, swap broadcasting, Squads multisig proposal drafting (`D-REVIEW`) |
 
@@ -71,7 +71,7 @@ The firewall evaluates proposed Solana swaps, with quotes from Jupiter and trans
 
 ## Run the offline tests
 
-Use Node.js 24.22.3 (see [`.nvmrc`](.nvmrc)). No credentials or `.env` file are needed. Installing the development dependencies may use the npm registry; running the tests uses only local fixtures.
+Use Node.js 24.22.3 (see [`.nvmrc`](.nvmrc)). No credentials or `.env` file are needed. Installing the development dependencies may use the npm registry; `npm test` uses only local fixtures and fake provider responses.
 
 ```sh
 npm install --ignore-scripts --no-audit --no-fund
@@ -122,6 +122,20 @@ npm run mcp:server
 ```
 
 **O-07 test-only stand-ins:** Node.js 24.22.3 with `@modelcontextprotocol/sdk@1.32.2` and `zod@3.25.76`; stdio JSON-RPC transport; `structuredContent` plus JSON text `content` for decisions and `{ error: { code, message } }` with `isError: true` for validation or missing-fixture errors; local JSON replay bundle at `fixtures/replay.json`; no decision log persistence. This does not settle production transport, SDK version pinning, fixture storage, or audit persistence (O-07).
+
+## Run the live MCP identity check
+
+With `API_COINGECKO` already set in the environment, configure your MCP client to launch:
+
+```sh
+node src/mcp-server.ts --live --policy path/to/reviewed-policy.json
+```
+
+Pass a standalone policy JSON object in the same shape as the `policy` object in [the replay bundle](fixtures/replay.json), including the current schema's `scope.mode: "synthetic"`. Selecting the file at startup approves that exact revision for this read-only check. The Trade Intent must match its network and `walletRef`, and its input and output Mints must be valid Solana addresses.
+
+The `evaluate` tool cites CoinGecko Pro `/coins/{id}` and `platforms.solana`. A confirmed Mint mismatch blocks. Otherwise the verdict escalates: other configured rules have unavailable Evidence (`not gathered yet`), and there is no unsigned Swap Candidate. Without a CoinGecko ID, identity is unavailable and no request is sent.
+
+The optional provider smoke test is separate from `npm test`: with a CoinGecko Pro key already configured, run `ATF_LIVE_IDENTITY_SMOKE=1 node --test test/live-identity.smoke.ts`.
 
 ## Run the offline Solana Agent Kit plugin
 

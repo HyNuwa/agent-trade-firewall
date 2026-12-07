@@ -32,7 +32,7 @@ type JupiterSource = { provider: "Jupiter"; locator: string; field?: string };
 
 type CandidateEvidence = {
   subject: { network: "solana"; candidateRef: string };
-  source: { provider: "fixture"; locator: string } | JupiterSource;
+  source: { provider: "fixture"; locator: string } | { provider: "Trade Intent"; locator: "outputMint" } | JupiterSource;
   timestamp: EvidenceTimestamp<"candidate-observed-at">;
   provenance: EvidenceProvenance;
   value: string;
@@ -40,9 +40,9 @@ type CandidateEvidence = {
 };
 
 type IdentityEvidence = {
-  subject: { network: "solana"; coinGeckoId: string };
+  subject: { network: "solana"; coinGeckoId?: string };
   source: { provider: "CoinGecko"; locator: string; field: "platforms.solana" };
-  timestamp: EvidenceTimestamp<"fixture-retrieved-at">;
+  timestamp: EvidenceTimestamp<"fixture-retrieved-at" | "not-requested-at">;
   provenance: EvidenceProvenance;
 } & (
   | { status: "observed"; value: string; unit: "solana-mint" }
@@ -158,6 +158,7 @@ export type EvidenceSnapshot = {
   evaluatedAt: string;
   candidate: CandidateEvidence;
   identity?: IdentityEvidence;
+  unavailableRuleEvidence?: Readonly<Partial<Record<AdditionalRule["id"], string>>>;
   quote?: QuoteEvidence | null;
   referencePrice?: ReferencePriceEvidence | null;
   route?: RouteEvidence | null;
@@ -249,7 +250,9 @@ function identityResult(
   maxEvidenceAgeMs: number,
 ): IdentityResult {
   const { candidate, identity, evaluatedAt } = snapshot;
-  const observations = expectedId && identity ? [candidate, identity] as const : [candidate] as const;
+  const observations = identity && (expectedId || (
+    identity.status === "unavailable" && identity.timestamp?.meaning === "not-requested-at"
+  )) ? [candidate, identity] as const : [candidate] as const;
   const base = { ruleId: "R-IDENTITY", observations } as const;
   const unknown = (reason: string): IdentityResult => ({
     ...base,
@@ -731,6 +734,13 @@ function tokenMetricResult(snapshot: EvidenceSnapshot, intent: TradeIntent, rule
 }
 
 function additionalRuleResult(snapshot: EvidenceSnapshot, intent: TradeIntent, rule: AdditionalRule) {
+  const unavailable = snapshot.unavailableRuleEvidence?.[rule.id];
+  if (unavailable) {
+    return {
+      ruleId: rule.id, status: "unknown", missingEvidence: unavailable,
+      explanation: `Cannot evaluate ${rule.id}: ${unavailable}`, observations: [],
+    } as const;
+  }
   switch (rule.id) {
     case "R-PRICE": return priceResult(snapshot, intent, rule);
     case "R-LIQUIDITY": return liquidityResult(snapshot, intent, rule);
@@ -775,7 +785,8 @@ export function createOfflineEvaluator(snapshot: EvidenceSnapshot) {
     const identity = identityResult(snapshot, tradeIntent.outputAsset.coinGeckoId, identityRule.maxEvidenceAgeMs);
     const ruleResults = [identity, ...additionalRules.map((rule) => additionalRuleResult(snapshot, tradeIntent, rule))];
     const verdict = ruleResults.some((rule) => rule.status === "fail") ? "block"
-      : ruleResults.some((rule) => rule.status === "unknown") ? "escalate" : "allow";
+      : candidate.source.provider === "Trade Intent" || ruleResults.some((rule) => rule.status === "unknown")
+        ? "escalate" : "allow";
     const decision = {
       mode: candidate.provenance === "synthetic" ? "offline-synthetic" : candidate.provenance,
       policyRevision: approvedPolicy.revision,

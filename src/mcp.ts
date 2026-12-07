@@ -1,7 +1,10 @@
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { CallToolRequestSchema, ErrorCode, ListToolsRequestSchema, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { evaluateReplayTrade, type ReplayEvaluationError } from "./replay-evaluate.ts";
+import { createOfflineEvaluator, type Decision } from "./evaluate.ts";
+import { gatherEvidence, type EvidenceClients } from "./gather-evidence.ts";
+import { requireApprovedPolicy, type ApprovedPolicy } from "./policy.ts";
+import { evaluateReplayTrade, parseTradeIntent, type ReplayEvaluationError } from "./replay-evaluate.ts";
 import { type LoadedReplayBundle } from "./replay.ts";
 
 const decisionModes = ["live", "recorded", "offline-synthetic"] as const;
@@ -88,7 +91,19 @@ function errorResult(payload: ReplayEvaluationError) {
   };
 }
 
-export function createFirewallMcpServer(bundle: LoadedReplayBundle): Server {
+type LiveOptions = { mode: "live"; policy: ApprovedPolicy; clients: EvidenceClients };
+
+async function evaluateTrade(options: LoadedReplayBundle | LiveOptions, input: unknown): Promise<Decision | ReplayEvaluationError> {
+  if (!("mode" in options)) return evaluateReplayTrade(options, input);
+  const intent = parseTradeIntent(input);
+  if ("error" in intent) return intent;
+  const snapshot = await gatherEvidence(intent, options.policy, options.clients);
+  return createOfflineEvaluator(snapshot)(intent, options.policy);
+}
+
+export function createFirewallMcpServer(options: LoadedReplayBundle | LiveOptions): Server {
+  const live = "mode" in options;
+  if (live) requireApprovedPolicy(options.policy);
   const server = new Server(
     { name: "agent-trade-firewall", version: "0.0.0" },
     { capabilities: { tools: {} } },
@@ -99,15 +114,16 @@ export function createFirewallMcpServer(bundle: LoadedReplayBundle): Server {
       {
         name: "evaluate",
         title: "Evaluate Solana Swap Intent",
-        description:
-          "Evaluates a proposed Solana swap TradeIntent against the operator-approved policy using offline recorded fixtures. Returns a structured allow, block, or escalate decision. Offline replay only: no live API calls, no signing, and no transaction submission.",
+        description: live
+          ? "Evaluates a proposed Solana swap Trade Intent using live CoinGecko identity Evidence. Identity mismatches block; otherwise the identity-only check escalates. No signing or transaction submission."
+          : "Evaluates a proposed Solana swap TradeIntent against the operator-approved policy using offline recorded fixtures. Returns a structured allow, block, or escalate decision. Offline replay only: no live API calls, no signing, and no transaction submission.",
         inputSchema: evaluateInputJsonSchema,
         outputSchema: evaluateOutputJsonSchema,
         annotations: {
           readOnlyHint: true,
           destructiveHint: false,
-          idempotentHint: true,
-          openWorldHint: false,
+          idempotentHint: !live,
+          openWorldHint: live,
         },
       },
     ],
@@ -118,10 +134,9 @@ export function createFirewallMcpServer(bundle: LoadedReplayBundle): Server {
       throw new McpError(ErrorCode.MethodNotFound, `Unknown tool: ${request.params.name}`);
     }
 
-    const decision = evaluateReplayTrade(bundle, request.params.arguments);
-    if ("error" in decision) return errorResult(decision);
-
     try {
+      const decision = await evaluateTrade(options, request.params.arguments);
+      if ("error" in decision) return errorResult(decision);
       evaluateOutputSchema.parse(decision);
       return {
         structuredContent: decision as unknown as Record<string, unknown>,
