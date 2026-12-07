@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -136,6 +136,28 @@ test("D-REPLAY: the MCP CLI records one evaluation and replays it repeatedly wit
   assert.equal(first.evaluatedAt, live.evaluatedAt);
   assert.equal(first.ruleResults[0].observations[1]?.provenance, "recorded");
   assert.deepEqual(second, first);
+});
+
+test("D-AUDIT: the MCP CLI rejects recording to the Approved Policy file at startup", (t) => {
+  const draftPath = recordingPath(t);
+  const draft = JSON.stringify(policy);
+  writeFileSync(draftPath, draft);
+  const alias = join(draftPath, "..", "policy-link.json");
+  symlinkSync(draftPath, alias);
+  const serverPath = fileURLToPath(new URL("../src/mcp-server.ts", import.meta.url));
+  for (const recordPath of ["./evaluation.json", alias]) {
+    const startup = spawnSync(process.execPath, [
+      serverPath, "--live", "--policy", draftPath, "--record", recordPath,
+    ], {
+      cwd: join(draftPath, ".."),
+      encoding: "utf8",
+      env: { API_COINGECKO: fakeKey },
+    });
+    assert.equal(startup.status, 1);
+    assert.equal(startup.stdout, "");
+    assert.match(startup.stderr, /--record and --policy must refer to different files/);
+    assert.equal(readFileSync(draftPath, "utf8"), draft);
+  }
 });
 
 test("D-REPLAY: replay reproduces a provider timeout as unavailable Evidence without waiting", async (t) => {

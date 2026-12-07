@@ -1,10 +1,19 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
+import { resolve } from "node:path";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { createCoinGeckoClient } from "./coingecko.ts";
 import { createFirewallMcpServer } from "./mcp.ts";
 import { createOfflinePolicyLifecycle } from "./policy.ts";
 import { createProviderRecorder, loadProviderRecording } from "./provider-recording.ts";
 import { defaultReplayFixturePath, loadReplayBundle } from "./replay.ts";
+
+function sameFile(first: string, second: string): boolean {
+  if (resolve(first) === resolve(second)) return true;
+  const firstStat = statSync(first, { bigint: true, throwIfNoEntry: false });
+  const secondStat = statSync(second, { bigint: true, throwIfNoEntry: false });
+  return firstStat !== undefined && secondStat !== undefined &&
+    firstStat.dev === secondStat.dev && firstStat.ino === secondStat.ino;
+}
 
 function createServer(argv: readonly string[]) {
   if (argv.length === 0) return createFirewallMcpServer(loadReplayBundle(defaultReplayFixturePath));
@@ -15,10 +24,15 @@ function createServer(argv: readonly string[]) {
     (argv.length === 3 || (argv.length === 5 && argv[3] === "--record" && argv[4]));
   const replay = argv.length === 4 && argv[0] === "--replay" && argv[1] && argv[2] === "--policy" && argv[3];
   if (live || replay) {
+    const policyPath = live ? argv[2] : argv[3];
+    const recordPath = live ? argv[4] : undefined;
+    if (recordPath && sameFile(policyPath, recordPath)) {
+      throw new TypeError("--record and --policy must refer to different files.");
+    }
     const clock = () => new Date();
     const coinGecko = live ? createCoinGeckoClient({ clock }) : undefined;
     const lifecycle = createOfflinePolicyLifecycle();
-    const rawPolicy = readFileSync(live ? argv[2] : argv[3], "utf8");
+    const rawPolicy = readFileSync(policyPath, "utf8");
     let policyDocument: unknown;
     try {
       policyDocument = JSON.parse(rawPolicy);
@@ -36,7 +50,6 @@ function createServer(argv: readonly string[]) {
         },
       });
     }
-    const recordPath = argv[4];
     if (recordPath) {
       return createFirewallMcpServer({
         mode: "live", policy,
