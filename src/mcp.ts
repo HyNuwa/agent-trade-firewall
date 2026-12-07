@@ -96,19 +96,27 @@ function errorResult(payload: ReplayEvaluationError) {
   };
 }
 
-type LiveOptions = { mode: "live"; policy: ApprovedPolicy; clients: EvidenceClients };
+type GatherOptions = { policy: ApprovedPolicy } & (
+  | { mode: "live"; clients: EvidenceClients; startRecording?: () => { clients: EvidenceClients; save: (evaluatedAt: string) => void } }
+  | { mode: "recorded"; replayClients: () => EvidenceClients }
+);
 
-async function evaluateTrade(options: LoadedReplayBundle | LiveOptions, input: unknown): Promise<Decision | ReplayEvaluationError> {
+async function evaluateTrade(options: LoadedReplayBundle | GatherOptions, input: unknown): Promise<Decision | ReplayEvaluationError> {
   if (!("mode" in options)) return evaluateReplayTrade(options, input);
   const intent = parseTradeIntent(input);
   if ("error" in intent) return intent;
-  const snapshot = await gatherEvidence(intent, options.policy, options.clients);
-  return createOfflineEvaluator(snapshot)(intent, options.policy);
+  const { clients, save } = options.mode === "recorded" ? { clients: options.replayClients(), save: undefined }
+    : options.startRecording?.() ?? { clients: options.clients, save: undefined };
+  const snapshot = await gatherEvidence(intent, options.policy, clients);
+  const decision = createOfflineEvaluator(snapshot)(intent, options.policy);
+  save?.(snapshot.evaluatedAt);
+  return decision;
 }
 
-export function createFirewallMcpServer(options: LoadedReplayBundle | LiveOptions): Server {
-  const live = "mode" in options;
-  if (live) requireApprovedPolicy(options.policy);
+export function createFirewallMcpServer(options: LoadedReplayBundle | GatherOptions): Server {
+  const mode = "mode" in options ? options.mode : "offline-synthetic";
+  const market = "mode" in options && options.mode === "live" && options.clients.market;
+  if ("mode" in options) requireApprovedPolicy(options.policy);
   const server = new Server(
     { name: "agent-trade-firewall", version: "0.0.0" },
     { capabilities: { tools: {} } },
@@ -119,18 +127,20 @@ export function createFirewallMcpServer(options: LoadedReplayBundle | LiveOption
       {
         name: "evaluate",
         title: "Evaluate Solana Swap Intent",
-        description: live
-          ? options.clients.market
+        description: mode === "live"
+          ? market
             ? "Evaluates a proposed Solana swap Trade Intent using live CoinGecko and Jupiter Evidence. Includes informational top-trader Evidence. No signing or transaction submission."
             : "Evaluates a proposed Solana swap Trade Intent using live CoinGecko identity Evidence. Identity mismatches block; otherwise the identity-only check escalates. Includes informational top-trader Evidence. No signing or transaction submission."
-          : "Evaluates a proposed Solana swap TradeIntent against the operator-approved policy using offline recorded fixtures. Returns a structured allow, block, or escalate decision. Offline replay only: no live API calls, no signing, and no transaction submission.",
+          : mode === "recorded"
+            ? "Evaluates a proposed Solana swap Trade Intent using recorded provider responses at their original evaluation time. Includes informational top-trader Evidence. No live API calls, signing, or transaction submission."
+            : "Evaluates a proposed Solana swap TradeIntent against the operator-approved policy using offline recorded fixtures. Returns a structured allow, block, or escalate decision. Offline replay only: no live API calls, no signing, and no transaction submission.",
         inputSchema: evaluateInputJsonSchema,
         outputSchema: evaluateOutputJsonSchema,
         annotations: {
           readOnlyHint: true,
           destructiveHint: false,
-          idempotentHint: !live,
-          openWorldHint: live,
+          idempotentHint: mode !== "live",
+          openWorldHint: mode === "live",
         },
       },
     ],

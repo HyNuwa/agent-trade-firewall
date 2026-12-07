@@ -1,3 +1,5 @@
+import { ProviderRequestError, providerResponseTime } from "./provider-recording.ts";
+
 type Unavailable = { status: "unavailable"; reason: string };
 
 export type Retrieved<T> = ({ status: "observed"; value: T } | Unavailable) & { retrievedAt: string };
@@ -24,33 +26,46 @@ export async function getProviderJson(
 ): Promise<Retrieved<unknown>> {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<Unavailable>((resolve) => {
+  type Outcome = ({ status: "observed"; value: unknown } | Unavailable) & { retrievedAt?: string };
+  const timeoutReason = `${provider} request timed out after 5 seconds.`;
+  const timeout = new Promise<Outcome>((resolve) => {
     timer = setTimeout(() => {
-      resolve(unavailable(`${provider} request timed out after 5 seconds.`));
-      controller.abort();
+      const retrievedAt = clock().toISOString();
+      resolve({ ...unavailable(timeoutReason), retrievedAt });
+      controller.abort(new ProviderRequestError("timeout", retrievedAt));
     }, 5_000);
   });
-  async function read(): Promise<{ status: "observed"; value: unknown } | Unavailable> {
+  async function read(): Promise<Outcome> {
     let response: Response;
     try {
       response = await fetch(url, { headers, redirect: "error", signal: controller.signal });
-    } catch {
+    } catch (error) {
+      if (error instanceof ProviderRequestError) {
+        return {
+          ...unavailable(error.kind === "timeout" ? timeoutReason : `${provider} request failed.`),
+          retrievedAt: error.retrievedAt,
+        };
+      }
       return unavailable(`${provider} request failed.`);
     }
+    const retrievedAt = providerResponseTime(response);
     if (!response.ok) {
       void response.body?.cancel().catch(() => {});
-      return unavailable(response.status === 429 ? `${provider} rate limit (HTTP 429).`
-        : `${provider} returned HTTP ${response.status}.`);
+      return {
+        ...unavailable(response.status === 429 ? `${provider} rate limit (HTTP 429).`
+          : `${provider} returned HTTP ${response.status}.`),
+        retrievedAt,
+      };
     }
     try {
-      return { status: "observed", value: await response.json() };
+      return { status: "observed", value: await response.json(), retrievedAt };
     } catch {
-      return unavailable(`${provider} returned malformed JSON.`);
+      return { ...unavailable(`${provider} returned malformed JSON.`), retrievedAt };
     }
   }
   try {
     const outcome = await Promise.race([read(), timeout]);
-    return { ...outcome, retrievedAt: clock().toISOString() };
+    return { ...outcome, retrievedAt: outcome.retrievedAt ?? clock().toISOString() };
   } finally {
     clearTimeout(timer);
   }

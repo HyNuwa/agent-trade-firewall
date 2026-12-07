@@ -143,6 +143,15 @@ CoinGecko Pro's onchain simple token price supplies both Mints' USD prices; Coin
 
 The optional provider smoke test is separate from `npm test`: with a CoinGecko Pro key already configured, run `ATF_LIVE_IDENTITY_SMOKE=1 node --test test/live-identity.smoke.ts`.
 
+To record the provider responses for an evaluation, add `--record`:
+
+```sh
+node src/mcp-server.ts --live --policy path/to/reviewed-policy.json --record path/to/evaluation.json
+node src/mcp-server.ts --replay path/to/evaluation.json --policy path/to/reviewed-policy.json
+```
+
+Call `evaluate` with the same Trade Intent and Approved Policy in both runs. Each completed live evaluation replaces the file at the supplied path. Replay needs no API keys, never contacts the providers, and uses the original evaluation and retrieval times for `recorded` Evidence. If the recording includes a Jupiter Build request, replay uses the public taker from that request instead of reading `JUPITER_TAKER_PUBLIC_KEY`. Any request missing from the recording yields unavailable Evidence. Commit provider recordings only under `fixtures/recordings/`, where the test suite scans them for credential-like content. Review the provider's redistribution terms before committing responses.
+
 ## Run the offline Solana Agent Kit plugin
 
 After installing the dependencies above, run:

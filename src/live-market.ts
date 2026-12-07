@@ -87,6 +87,7 @@ export async function gatherMarket(intent: TradeIntent, { jupiter, pricing }: Ma
       }, "Jupiter quote is below micro-USD precision.");
 
   return (fallbackCandidate: EvidenceSnapshot["candidate"]) => {
+    const { provenance } = fallbackCandidate;
     const timestamp = (value: string) => ({ meaning: "retrieved-at", value }) as const;
     const candidate = instructions.status === "observed" ? {
       ...fallbackCandidate,
@@ -100,23 +101,23 @@ export async function gatherMarket(intent: TradeIntent, { jupiter, pricing }: Ma
     return {
       candidate,
       programs: {
-        subject: candidate.subject, source: fromBuild, provenance: "live", timestamp: timestamp(instructions.retrievedAt),
+        subject: candidate.subject, source: fromBuild, provenance, timestamp: timestamp(instructions.retrievedAt),
         ...(instructions.status === "observed"
           ? { status: "observed", value: instructions.value.programIds, unit: "solana-program-ids", coverage: "complete" }
           : unavailable(instructions.reason)),
       },
       orderValue: {
         subject: { ...candidate.subject, inputMint, inputAmountAtomic }, source: fromPrice(inputMint),
-        provenance: "live", timestamp: timestamp(input?.retrievedAt ?? fallbackCandidate.timestamp.value),
+        provenance, timestamp: timestamp(input?.retrievedAt ?? fallbackCandidate.timestamp.value),
         ...inUnit(valuation, "micro-usd"),
       },
       quote: {
         subject: { ...pair, candidateRef: candidate.subject.candidateRef }, source: { ...fromBuild, field: "outAmount" },
-        provenance: "live", timestamp: timestamp(quoteAt),
+        provenance, timestamp: timestamp(quoteAt),
         ...(quote.status === "observed" ? { ...quote, unit: "micro-usd-per-output-token" } : quote),
       },
       referencePrice: {
-        subject: pair, source: fromPrice(outputMint), provenance: "live",
+        subject: pair, source: fromPrice(outputMint), provenance,
         timestamp: timestamp(referenceAt), retrievedAt: referenceAt,
         ...(reference.status === "observed" ? { ...reference, unit: "micro-usd-per-output-token" } : reference),
       },

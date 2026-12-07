@@ -5,7 +5,7 @@ import { getProviderJson, object, positiveInteger, unavailable, type Retrieved }
 
 export const buildPath = "/swap/v2/build";
 const orderPath = "/swap/v2/order";
-const baseUrl = "https://api.jup.ag";
+export const jupiterBaseUrl = "https://api.jup.ag";
 
 export type JupiterClient = {
   build(intent: TradeIntent): Promise<{
@@ -69,7 +69,7 @@ export function createJupiterClient({
   const key = env.JUPITER_API_KEY?.trim();
   const headers: Record<string, string> = key ? { "x-api-key": key } : {};
   const get = (path: string, query: URLSearchParams) =>
-    getProviderJson(fetch, clock, "Jupiter", `${baseUrl}${path}?${query}`, headers);
+    getProviderJson(fetch, clock, "Jupiter", `${jupiterBaseUrl}${path}?${query}`, headers);
 
   return {
     async build(intent) {

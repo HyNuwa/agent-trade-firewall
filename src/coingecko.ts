@@ -24,7 +24,7 @@ export type CoinGeckoClient = {
   getTopTraders(outputMint: string): Promise<TraderEvidence>;
 };
 
-function readTrader(row: unknown, apiKey: string): TopTrader | Unavailable {
+function readTrader(row: unknown, apiKey?: string): TopTrader | Unavailable {
   if (!row || typeof row !== "object") {
     return { status: "unavailable", reason: "CoinGecko traders contains an invalid row." };
   }
@@ -32,14 +32,14 @@ function readTrader(row: unknown, apiKey: string): TopTrader | Unavailable {
     address, realized_pnl_usd, total_buy_count, total_sell_count, average_buy_price_usd, average_sell_price_usd,
   } = row as Record<string, unknown>;
   const isUsdDecimal = (value: unknown, pattern: RegExp): value is string =>
-    typeof value === "string" && pattern.test(value) && !value.includes(apiKey);
+    typeof value === "string" && pattern.test(value) && (!apiKey || !value.includes(apiKey));
   const isCount = (value: unknown): value is number =>
     typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
   const invalid = (field: string): Unavailable => ({
     status: "unavailable",
     reason: `CoinGecko traders.${field} is missing or invalid.`,
   });
-  if (!isSolanaAddress(address) || address.includes(apiKey)) return invalid("address");
+  if (!isSolanaAddress(address) || (apiKey && address.includes(apiKey))) return invalid("address");
   if (!isUsdDecimal(realized_pnl_usd, /^-?\d+(?:\.\d+)?$/)) return invalid("realized_pnl_usd");
   if (!isCount(total_buy_count)) return invalid("total_buy_count");
   if (!isCount(total_sell_count)) return invalid("total_sell_count");
@@ -55,23 +55,23 @@ function readTrader(row: unknown, apiKey: string): TopTrader | Unavailable {
   };
 }
 
-export function createCoinGeckoClient({
-  fetch = globalThis.fetch,
-  clock = () => new Date(),
-  env = process.env,
-}: {
-  fetch?: typeof globalThis.fetch;
+type CoinGeckoOptions = {
   clock?: () => Date;
-  env?: Readonly<Record<string, string | undefined>>;
-} = {}): CoinGeckoClient {
-  const configuredKey = env.API_COINGECKO;
-  if (!configuredKey?.trim()) throw new TypeError("API_COINGECKO is required in live mode.");
-  const apiKey = configuredKey;
+} & (
+  | { mode?: "live"; fetch?: typeof globalThis.fetch; env?: Readonly<Record<string, string | undefined>> }
+  | { mode: "recorded"; fetch: typeof globalThis.fetch }
+);
+
+export function createCoinGeckoClient(options: CoinGeckoOptions = {}): CoinGeckoClient {
+  const { fetch = globalThis.fetch, clock = () => new Date() } = options;
+  const provenance = options.mode ?? "live";
+  if (options.mode === "recorded" && !options.fetch) throw new TypeError("Recorded mode requires replay fetch.");
+  const apiKey = options.mode === "recorded" ? undefined : (options.env ?? process.env).API_COINGECKO;
+  if (provenance === "live" && !apiKey?.trim()) throw new TypeError("API_COINGECKO is required in live mode.");
+  const headers: Record<string, string> = apiKey ? { "x-cg-pro-api-key": apiKey } : {};
 
   async function requestJson(locator: string) {
-    const { retrievedAt, ...outcome } = await getProviderJson(fetch, clock, "CoinGecko", proBaseUrl + locator, {
-      "x-cg-pro-api-key": apiKey,
-    });
+    const { retrievedAt, ...outcome } = await getProviderJson(fetch, clock, "CoinGecko", proBaseUrl + locator, headers);
     return { outcome, timestamp: { meaning: "retrieved-at", value: retrievedAt } } as const;
   }
 
@@ -101,11 +101,11 @@ export function createCoinGeckoClient({
         subject: { network: "solana", coinGeckoId },
         source: { provider: "CoinGecko", locator, field: "platforms.solana" },
         timestamp,
-        provenance: "live",
+        provenance,
       } as const;
       if (outcome.status === "unavailable") return { ...metadata, ...outcome };
       const mint = object(object(outcome.value)?.platforms)?.solana;
-      return isSolanaAddress(mint) && !mint.includes(apiKey)
+      return isSolanaAddress(mint) && (!apiKey || !mint.includes(apiKey))
         ? { ...metadata, status: "observed", value: mint, unit: "solana-mint" }
         : { ...metadata, ...unavailable("CoinGecko platforms.solana is missing or not a valid Solana Mint.") };
     },
@@ -119,7 +119,7 @@ export function createCoinGeckoClient({
         : !token ? unavailable("CoinGecko token info is missing or does not match the requested Mint.") : undefined;
       const holders = object(token?.holders);
       const holdersUpdatedAt = holders?.last_updated;
-      const holderUpdateTime = typeof holdersUpdatedAt === "string" && !holdersUpdatedAt.includes(apiKey) &&
+      const holderUpdateTime = typeof holdersUpdatedAt === "string" && (!apiKey || !holdersUpdatedAt.includes(apiKey)) &&
         /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(holdersUpdatedAt) &&
         Date.parse(holdersUpdatedAt);
       const providerUpdatedAt = typeof holderUpdateTime === "number" && Number.isFinite(holderUpdateTime)
@@ -129,7 +129,7 @@ export function createCoinGeckoClient({
         subject: { network: "solana", tokenAddress: outputMint },
         source: { provider: "CoinGecko", locator, field },
         timestamp,
-        provenance: "live",
+        provenance,
       } as const);
       const missing = (field: string) => requestFailure ?? unavailable(`CoinGecko ${field} is missing, unknown, or invalid.`);
       const signal = <Field extends string>(field: Field, value: unknown) => ({
@@ -168,7 +168,7 @@ export function createCoinGeckoClient({
       return {
         ...(outcome.status === "observed" ? topTraders(outcome.value, outputMint) : outcome),
         timestamp,
-        provenance: "live",
+        provenance,
         subject: { network: "solana", tokenAddress: outputMint },
         source: { provider: "CoinGecko", locator, field: "data.attributes.traders" },
       };

@@ -17,18 +17,20 @@ export type CoinGeckoPricingClient = {
   getDecimals(mints: readonly string[]): Promise<ReadonlyMap<string, Retrieved<number>>>;
 };
 
-export function createCoinGeckoPricingClient({
-  fetch = globalThis.fetch,
-  clock = () => new Date(),
-  env = process.env,
-}: {
-  fetch?: typeof globalThis.fetch;
+type PricingOptions = {
   clock?: () => Date;
-  env?: Readonly<Record<string, string | undefined>>;
-} = {}): CoinGeckoPricingClient {
-  const key = env.API_COINGECKO;
-  if (!key?.trim()) throw new TypeError("API_COINGECKO is required in live mode.");
-  const get = (path: string) => getProviderJson(fetch, clock, "CoinGecko", proBaseUrl + path, { "x-cg-pro-api-key": key });
+} & (
+  | { mode?: "live"; fetch?: typeof globalThis.fetch; env?: Readonly<Record<string, string | undefined>> }
+  | { mode: "recorded"; fetch: typeof globalThis.fetch }
+);
+
+export function createCoinGeckoPricingClient(options: PricingOptions = {}): CoinGeckoPricingClient {
+  const { fetch = globalThis.fetch, clock = () => new Date() } = options;
+  if (options.mode === "recorded" && !options.fetch) throw new TypeError("Recorded mode requires replay fetch.");
+  const key = options.mode === "recorded" ? undefined : (options.env ?? process.env).API_COINGECKO;
+  if (options.mode !== "recorded" && !key?.trim()) throw new TypeError("API_COINGECKO is required in live mode.");
+  const headers: Record<string, string> = key ? { "x-cg-pro-api-key": key } : {};
+  const get = (path: string) => getProviderJson(fetch, clock, "CoinGecko", proBaseUrl + path, headers);
 
   return {
     async getPrices(mints) {
@@ -38,7 +40,7 @@ export function createCoinGeckoPricingClient({
       return new Map(mints.map((mint) => {
         if (result.status === "unavailable") return [mint, result];
         const price = prices?.[mint];
-        const outcome = typeof price === "string" && !price.includes(key)
+        const outcome = typeof price === "string" && (!key || !price.includes(key))
           ? { status: "observed" as const, value: price }
           : unavailable("CoinGecko token_prices entry is missing or invalid for the Mint.");
         return [mint, { ...outcome, retrievedAt: result.retrievedAt }];
