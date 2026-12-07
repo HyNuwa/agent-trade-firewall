@@ -6,6 +6,7 @@ import { createCoinGeckoClient } from "../src/coingecko.ts";
 import { createOfflineEvaluator, type Decision, type TradeIntent } from "../src/evaluate.ts";
 import { gatherEvidence } from "../src/gather-evidence.ts";
 import { createFirewallMcpServer } from "../src/mcp.ts";
+import { createOfflinePolicyLifecycle } from "../src/policy.ts";
 import { loadReplayBundle } from "../src/replay.ts";
 
 const outputMint = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
@@ -132,6 +133,33 @@ test("R-TRADERS / O-04: adding top-trader Evidence to the same snapshot does not
   assert.equal(decision.verdict, baseline.verdict);
   assert.deepEqual(decision.ruleResults, baseline.ruleResults);
   assert.ok(decision.ruleResults.every(({ ruleId }) => String(ruleId) !== "R-TRADERS"));
+});
+
+test("R-IDENTITY / R-TRADERS: slow informational Evidence cannot expire a Canonical Mint mismatch", async () => {
+  const lifecycle = createOfflinePolicyLifecycle();
+  const strict = lifecycle.approve(lifecycle.review({
+    ...policy,
+    rules: [{ ...policy.rules[0], maxEvidenceAgeMs: 100 }],
+  }));
+  const traders = Promise.withResolvers<Response>();
+  let now = new Date(retrievedAt);
+  const clock = () => now;
+  const coinGecko = createCoinGeckoClient({
+    clock,
+    env: { API_COINGECKO: "fixture-not-an-api-key" },
+    fetch: async (url) => String(url).endsWith("/coins/bonk")
+      ? Response.json({ platforms: { solana: intent.inputMint } })
+      : traders.promise,
+  });
+  const pending = gatherEvidence(intent, strict, { coinGecko, clock });
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  now = new Date(now.getTime() + 101);
+  traders.resolve(tradersResponse([trader]));
+  const decision = createOfflineEvaluator(await pending)(intent, strict);
+  assert.equal(decision.verdict, "block");
+  assert.equal(decision.ruleResults[0].status, "fail");
+  assert.equal(decision.evaluatedAt, retrievedAt);
+  assert.equal(decision.traderObservations?.timestamp.value, now.toISOString());
 });
 
 test("D-SURFACES: live MCP advertises and returns informational trader Evidence alongside Rule Results", async () => {

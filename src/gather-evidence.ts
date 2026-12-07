@@ -24,11 +24,11 @@ export async function gatherEvidence(
   if (coinGeckoId && (!coinGeckoId.isWellFormed() || coinGeckoId === "." || coinGeckoId === "..")) {
     throw new TypeError("Live Trade Intent requires a valid CoinGecko ID when one is supplied.");
   }
-  const [identity, traderObservations] = await Promise.all([
-    coinGeckoId ? coinGecko.getCanonicalMint(coinGeckoId) : undefined,
+  const identityRequest = coinGeckoId ? coinGecko.getCanonicalMint(coinGeckoId) : Promise.resolve(undefined);
+  const [{ identity, evaluatedAt }, traderObservations] = await Promise.all([
+    identityRequest.then((identity) => ({ identity, evaluatedAt: clock().toISOString() })),
     coinGecko.getTopTraders(intent.outputMint),
   ]);
-  const evaluatedAt = clock().toISOString();
   return {
     evaluatedAt,
     candidate: {
