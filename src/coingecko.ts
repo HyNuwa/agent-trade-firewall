@@ -3,6 +3,9 @@ import { type RoutedPool } from "./jupiter.ts";
 import { isSolanaProgramId as isSolanaAddress, isTokenMetricValue } from "./policy.ts";
 import { getProviderJson, object, unavailable } from "./provider-json.ts";
 
+/** Attribution text required wherever CoinGecko data is shown (brand.coingecko.com/resources/attribution-guide). */
+export const coinGeckoAttribution = "Powered by CoinGecko API (https://www.coingecko.com/en/api/)";
+
 export function coinGeckoUrl(locator: string, publicApi = false): string {
   if (!publicApi) return "https://pro-api.coingecko.com/api/v3" + locator;
   return locator.startsWith("/onchain/")

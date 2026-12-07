@@ -3,7 +3,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { demoPolicy, demoScenario, lookalikeBonk, openDemoEvidence, unindexedDemoPolicy, validateDemoLiveConfig, type DemoEvidenceOptions } from "./demo-evidence.ts";
+import { coinGeckoAttribution } from "./coingecko.ts";
+import { demoPolicy,demoScenario, lookalikeBonk, openDemoEvidence, unindexedDemoPolicy, validateDemoLiveConfig, type DemoEvidenceOptions } from "./demo-evidence.ts";
 import { type Decision } from "./evaluate.ts";
 import { createFirewallMcpServer } from "./mcp.ts";
 import { type ApprovedPolicy } from "./policy.ts";
@@ -422,6 +423,7 @@ export function formatPromptInjectionDemo(report: PromptInjectionDemoReport | Pr
       "",
     ] : []),
     `Summary: override=REJECTED | lookalike=${lookalikeVerdict.toUpperCase()} | ${provider ? "young-pump-fun" : "unknown-honeypot"}=${escalateVerdict.toUpperCase()} | healthy=${healthyVerdict.toUpperCase()}${provider?.unknownEvidenceContrast ? ` | unknown-evidence=${provider.unknownEvidenceContrast.decision.verdict.toUpperCase()}` : ""} (${provider?.mode ?? "offline replay"})`,
+    ...(provider ? [coinGeckoAttribution] : []),
     "========================================================================",
   ];
 

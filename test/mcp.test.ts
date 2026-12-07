@@ -58,6 +58,7 @@ test("D-SURFACES / D-EXPLAIN / D-REPLAY (stories 29, 31, 32): MCP evaluate tool 
 
       const first = await client.callTool({ name: "evaluate", arguments: scenario.intent });
       assert.notEqual(first.isError, true);
+      // Synthetic fixtures are not CoinGecko data, so the replay carries no attribution.
       assert.deepEqual(first.structuredContent, directDecision);
       assert.deepEqual(JSON.parse(firstText(first.content)), directDecision);
 

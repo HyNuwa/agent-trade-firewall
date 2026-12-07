@@ -1,6 +1,7 @@
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { CallToolRequestSchema, ErrorCode, ListToolsRequestSchema, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import { coinGeckoAttribution } from "./coingecko.ts";
 import { createOfflineEvaluator, type Decision } from "./evaluate.ts";
 import { gatherEvidence, type EvidenceClients } from "./gather-evidence.ts";
 import { requireApprovedPolicy, type ApprovedPolicy } from "./policy.ts";
@@ -80,6 +81,10 @@ const evaluateOutputJsonSchema = {
     traderObservations: {
       type: "object",
       description: "Informational CoinGecko top-trader Evidence. Not used to determine the verdict.",
+    },
+    attribution: {
+      type: "string",
+      description: "CoinGecko data attribution. Present for live and recorded Decisions; show it next to any CoinGecko data you display.",
     },
     reviewProposal: {
       description: "Outcome of the opt-in Squads devnet review handoff. Does not change the Decision.",
@@ -200,9 +205,10 @@ export function createFirewallMcpServer(options: LoadedReplayBundle | GatherOpti
       const decision = await evaluateTrade(options, request.params.arguments);
       if ("error" in decision) return errorResult(decision);
       evaluateOutputSchema.parse(decision);
-      const output = review && decision.mode === "live" && decision.verdict === "escalate"
+      const reviewed = review && decision.mode === "live" && decision.verdict === "escalate"
         ? { ...decision, reviewProposal: await handOffReview(review, decision) }
         : decision;
+      const output = mode === "offline-synthetic" ? reviewed : { ...reviewed, attribution: coinGeckoAttribution };
       return {
         structuredContent: output as unknown as Record<string, unknown>,
         content: [{ type: "text" as const, text: JSON.stringify(output, null, 2) }],
