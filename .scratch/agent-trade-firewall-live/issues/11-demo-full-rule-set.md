@@ -1,11 +1,13 @@
 # 11: Demo exercises the full rule set with readable output
 
-**What to build:** The live and recorded demo runs under an Approved Policy that enables the CoinGecko-driven safety and market rules, not just `R-IDENTITY`, `R-PRICE` and `R-TRADE-CAP`. The judge then sees the firewall's differentiators: token security flags, trust and holder concentration, pool liquidity and age, and Swap Candidate program IDs. The output also stays readable on video.
+**What to build:** The live and recorded demo runs under an Approved Policy that enables the CoinGecko-driven safety and market rules, not just `R-IDENTITY`, `R-PRICE` and `R-TRADE-CAP`. The judge then sees the firewall's differentiators: mint and freeze authorities, trust and holder concentration, pool liquidity and age, and Swap Candidate program IDs. The output also stays readable on video.
 
 Context, from the 2026-12-07 live Pro review on `master`:
 - The demo policy enables only three rules. The young pump.fun token escalates only because the intent has no CoinGecko ID.
 - `R-PRICE` explanations print raw rational fractions, for example `15303370914003304354103858273/15352750000000000000000`.
 - `test/demo.test.ts` fails when an install prints a harmless `bigint: Failed to load bindings` warning to stderr, which happens with `--ignore-scripts`.
+
+- On 2026-12-07, Pro onchain token info returned `is_honeypot: "unknown"` for every Solana token checked: BONK, USDC, JUP, WIF, JLP, PYTH and SOL. The other values (`mint_authority`, `freeze_authority`, `gt_score`, top-10 share): BONK no/no/59/40.8%, JUP no/no/90/64.7%, SOL no/no/90/59.6%, USDC yes/yes/79/39.2%. A required `R-HONEYPOT` would therefore escalate every Solana swap.
 
 See [spec](../spec.md) → Demo.
 
@@ -13,7 +15,8 @@ See [spec](../spec.md) → Demo.
 
 **Status:** ready-for-agent
 
-- [ ] The demo policy enables `R-IDENTITY`, `R-PRICE`, `R-TRADE-CAP`, `R-HONEYPOT`, `R-MINT-AUTHORITY`, `R-FREEZE-AUTHORITY`, `R-TRUST`, `R-HOLDERS`, `R-DEVELOPER`, `R-LIQUIDITY`, `R-AGE` and `R-PROGRAMS`. Thresholds are explicit demo values documented in the README, not production defaults.
+- [ ] The demo policy enables `R-IDENTITY`, `R-PRICE`, `R-TRADE-CAP`, `R-MINT-AUTHORITY`, `R-FREEZE-AUTHORITY`, `R-TRUST`, `R-HOLDERS`, `R-DEVELOPER`, `R-LIQUIDITY`, `R-AGE` and `R-PROGRAMS`. Thresholds are explicit demo values documented in the README, not production defaults. They are chosen so that canonical BONK passes (GT score about 59, top-10 share about 41% on 2026-12-07).
+- [ ] `R-HONEYPOT` is **not** enabled in the Solana demo policy. The README explains why: CoinGecko reports the honeypot signal as unknown on Solana, and on Solana the equivalent sell-blocking risks are an active mint authority and an active freeze authority, which are enforced. The demo output may show the honeypot observation as informational.
 - [ ] The healthy scenario is a small SOL → **canonical BONK** (`DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263`) swap through Jupiter. It sits next to the look-alike: same ticker, real Mint allowed, look-alike Mint blocked. USDC is no longer the healthy target, because its mint and freeze authorities are active and would correctly fail those rules.
 - [ ] The look-alike scenario still blocks on `R-IDENTITY`, and also reports its safety and market Rule Results from real token info and pools.
 - [ ] The young pump.fun scenario gathers token info, pools and a Jupiter candidate when a route exists. Its verdict follows the real data, which is most likely `block` on `R-AGE`, `R-TRUST` or `R-LIQUIDITY`. Unavailable facts stay `unknown`.
