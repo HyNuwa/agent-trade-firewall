@@ -4,6 +4,8 @@ import {
   createOfflineActiveEvaluator,
   createOfflineEvaluator,
   type ApprovedPolicy,
+  type Decision,
+  type EvidenceSnapshot,
   type FixtureSnapshot,
   type TradeIntent,
 } from "../src/evaluate.ts";
@@ -13,6 +15,7 @@ const intent = {
   network: "solana",
   walletRef: "fixture-wallet",
   inputMint: "fixture-input-mint",
+  outputMint: "fixture-canonical-mint",
   amount: { value: "100", unit: "atomic" },
   outputAsset: { coinGeckoId: "fixture-listed-token" },
 } as const satisfies TradeIntent;
@@ -113,6 +116,43 @@ test("R-IDENTITY / D-EXPLAIN: unavailable Canonical Mint escalates with the cite
     missingEvidence: unavailable.reason,
     observations: [candidate, unavailable],
   }]);
+});
+
+test("R-IDENTITY: no CoinGecko ID escalates even if the snapshot contains a matching Canonical Mint", () => {
+  const decision = createOfflineEvaluator(snapshot)({ ...intent, outputAsset: {} }, policy);
+  assert.equal(decision.verdict, "escalate");
+  assert.deepEqual(decision.ruleResults, [{
+    ruleId: "R-IDENTITY",
+    status: "unknown",
+    explanation: "Cannot verify the Canonical Mint: no CoinGecko ID in intent",
+    missingEvidence: "no CoinGecko ID in intent",
+    observations: [candidate],
+  }]);
+});
+
+test("D-EXPLAIN / D-REPLAY: the evaluator preserves provider Evidence and distinguishes live and recorded decisions", () => {
+  for (const mode of ["live", "recorded"] as const satisfies readonly Decision["mode"][]) {
+    const providerCandidate = {
+      ...candidate,
+      provenance: mode,
+      source: { provider: "Jupiter", locator: "/swap/v2/build", field: "outputMint" },
+      timestamp: { ...candidate.timestamp, meaning: "retrieved-at" },
+    } as const;
+    const providerIdentity = {
+      ...identity,
+      provenance: mode,
+      timestamp: { ...identity.timestamp, meaning: "retrieved-at" },
+    } as const;
+    const providerSnapshot = {
+      ...snapshot,
+      candidate: providerCandidate,
+      identity: providerIdentity,
+    } satisfies EvidenceSnapshot;
+    const decision: Decision = createOfflineEvaluator(providerSnapshot)(intent, policy);
+    assert.equal(decision.mode, mode);
+    assert.equal(decision.verdict, "allow");
+    assert.deepEqual(decision.ruleResults[0].observations, [providerCandidate, providerIdentity]);
+  }
 });
 
 const unusableEvidenceCases = [

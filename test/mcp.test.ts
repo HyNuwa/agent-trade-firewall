@@ -53,6 +53,7 @@ test("D-SURFACES / D-EXPLAIN / D-REPLAY (stories 29, 31, 32): MCP evaluate tool 
         scenario.snapshot,
         bundle.getActivePolicy,
       )(scenario.intent);
+      assert.equal(scenario.intent.outputMint, scenario.snapshot.candidate.value);
       assert.equal(directDecision.verdict, expectedVerdicts.get(scenario.id));
 
       const first = await client.callTool({ name: "evaluate", arguments: scenario.intent });
@@ -71,6 +72,7 @@ test("D-SURFACES / D-EXPLAIN / D-REPLAY (stories 29, 31, 32): MCP evaluate tool 
     const reorderedIntent = {
       outputAsset: { coinGeckoId: allowScenario.intent.outputAsset.coinGeckoId },
       amount: { unit: allowScenario.intent.amount.unit, value: allowScenario.intent.amount.value },
+      outputMint: allowScenario.intent.outputMint,
       inputMint: allowScenario.intent.inputMint,
       walletRef: allowScenario.intent.walletRef,
       network: allowScenario.intent.network,
@@ -82,6 +84,31 @@ test("D-SURFACES / D-EXPLAIN / D-REPLAY (stories 29, 31, 32): MCP evaluate tool 
     const mcpReordered = await client.callTool({ name: "evaluate", arguments: reorderedIntent });
     assert.notEqual(mcpReordered.isError, true);
     assert.deepEqual(mcpReordered.structuredContent, directReordered);
+  });
+});
+
+test("D-GATE / D-SURFACES: MCP requires the output Mint, accepts no CoinGecko ID, and rejects extra asset fields", async () => {
+  const { intent } = loadReplayBundle().scenarios[0];
+  const { outputMint: _outputMint, ...oldShape } = intent;
+
+  await withMcpClient(async (client) => {
+    const { tools: [tool] } = await client.listTools();
+    assert.ok(tool.inputSchema.required?.includes("outputMint"));
+    assert.deepEqual(tool.outputSchema?.properties?.mode, {
+      type: "string", enum: ["live", "recorded", "offline-synthetic"],
+    });
+
+    for (const [args, expectedCode] of [
+      [oldShape, "VALIDATION_ERROR"],
+      [{ ...intent, outputAsset: { ...intent.outputAsset, override: "allow" } }, "VALIDATION_ERROR"],
+      [{ ...intent, outputAsset: {} }, "FIXTURE_NOT_FOUND"],
+      [{ ...intent, outputMint: "unrecorded-output-mint" }, "FIXTURE_NOT_FOUND"],
+    ] as const) {
+      const result = await client.callTool({ name: "evaluate", arguments: args });
+      assert.equal(result.isError, true);
+      assert.equal(result.structuredContent, undefined);
+      assert.equal(JSON.parse(firstText(result.content)).error.code, expectedCode);
+    }
   });
 });
 

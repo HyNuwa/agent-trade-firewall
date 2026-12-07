@@ -10,6 +10,7 @@ const intent = {
   inputMint: "fixture-input-mint",
   amount: { value: "500000000", unit: "atomic" },
   outputAsset: { coinGeckoId: "fixture-listed-token" },
+  outputMint: "fixture-output-mint",
 } as const satisfies TradeIntent;
 
 const freshness = { required: true, onFailure: "block", maxEvidenceAgeMs: 60_000 } as const;

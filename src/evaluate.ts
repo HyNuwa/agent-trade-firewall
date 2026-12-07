@@ -21,15 +21,20 @@ export type TradeIntent = {
   network: "solana";
   walletRef: string;
   inputMint: string;
+  outputMint: string;
   amount: { value: string; unit: "atomic" };
-  outputAsset: { coinGeckoId: string };
+  outputAsset: { coinGeckoId?: string };
 };
+
+type EvidenceProvenance = "live" | "recorded" | "synthetic";
+type EvidenceTimestamp<Meaning extends string> = { value: string; meaning: Meaning | "retrieved-at" };
+type JupiterSource = { provider: "Jupiter"; locator: string; field?: string };
 
 type CandidateEvidence = {
   subject: { network: "solana"; candidateRef: string };
-  source: { provider: "fixture"; locator: string };
-  timestamp: { value: string; meaning: "candidate-observed-at" };
-  provenance: "synthetic";
+  source: { provider: "fixture"; locator: string } | JupiterSource;
+  timestamp: EvidenceTimestamp<"candidate-observed-at">;
+  provenance: EvidenceProvenance;
   value: string;
   unit: "solana-mint";
 };
@@ -37,8 +42,8 @@ type CandidateEvidence = {
 type IdentityEvidence = {
   subject: { network: "solana"; coinGeckoId: string };
   source: { provider: "CoinGecko"; locator: string; field: "platforms.solana" };
-  timestamp: { value: string; meaning: "fixture-retrieved-at" };
-  provenance: "synthetic";
+  timestamp: EvidenceTimestamp<"fixture-retrieved-at">;
+  provenance: EvidenceProvenance;
 } & (
   | { status: "observed"; value: string; unit: "solana-mint" }
   | { status: "unavailable"; reason: string }
@@ -51,21 +56,21 @@ type PriceSubject = {
   inputAmountAtomic: string;
 };
 
-type PriceValue = { provenance: "synthetic" } & (
+type PriceValue = { provenance: EvidenceProvenance } & (
   | { status: "observed"; value: string; unit: "micro-usd-per-output-token" }
   | { status: "unavailable"; reason: string }
 );
 
 type QuoteEvidence = PriceValue & {
   subject: PriceSubject & { candidateRef: string };
-  source: { provider: "fixture"; locator: string };
-  timestamp: { value: string; meaning: "quote-observed-at" };
+  source: { provider: "fixture"; locator: string } | JupiterSource;
+  timestamp: EvidenceTimestamp<"quote-observed-at">;
 };
 
 type ReferencePriceEvidence = PriceValue & {
   subject: PriceSubject & { coinGeckoId: string };
   source: { provider: "CoinGecko"; locator: "/simple/price"; field: string };
-  timestamp: { value: string; meaning: "provider-price-updated-at" };
+  timestamp: EvidenceTimestamp<"provider-price-updated-at">;
   retrievedAt: string;
 };
 
@@ -73,9 +78,9 @@ type UsdValue = { status: "observed"; value: string; unit: "micro-usd" } | { sta
 
 type RouteEvidence = {
   subject: PriceSubject & { candidateRef: string };
-  source: { provider: "fixture"; locator: string };
-  timestamp: { value: string; meaning: "route-observed-at" };
-  provenance: "synthetic";
+  source: { provider: "fixture"; locator: string } | JupiterSource;
+  timestamp: EvidenceTimestamp<"route-observed-at">;
+  provenance: EvidenceProvenance;
 } & (
   | { status: "observed"; value: readonly string[]; unit: "solana-pool-addresses" }
   | { status: "unavailable"; reason: string }
@@ -84,39 +89,39 @@ type RouteEvidence = {
 type PoolReserveEvidence = {
   subject: { network: "solana"; tokenAddress: string; poolAddress: string };
   source: { provider: "CoinGecko"; locator: string; field: "reserve_in_usd" };
-  timestamp: { value: string; meaning: "fixture-retrieved-at" };
-  provenance: "synthetic";
+  timestamp: EvidenceTimestamp<"fixture-retrieved-at">;
+  provenance: EvidenceProvenance;
 } & UsdValue;
 
 type OrderValueEvidence = {
   subject: { network: "solana"; candidateRef: string; inputMint: string; inputAmountAtomic: string };
-  source: { provider: "fixture"; locator: string };
-  timestamp: { value: string; meaning: "order-valued-at" };
-  provenance: "synthetic";
+  source: { provider: "fixture"; locator: string } | { provider: "CoinGecko"; locator: string; field: string };
+  timestamp: EvidenceTimestamp<"order-valued-at">;
+  provenance: EvidenceProvenance;
 } & UsdValue;
 
 type ProgramEvidence = {
   subject: CandidateEvidence["subject"];
-  source: { provider: "fixture"; locator: string };
-  timestamp: { value: string; meaning: "programs-observed-at" };
-  provenance: "synthetic";
+  source: { provider: "fixture"; locator: string } | JupiterSource;
+  timestamp: EvidenceTimestamp<"programs-observed-at">;
+  provenance: EvidenceProvenance;
 } & (
   | { status: "observed"; value: readonly string[]; unit: "solana-program-ids"; coverage: "complete" | "partial" }
   | { status: "unavailable"; reason: string }
 );
 
 type TokenSubject = { network: "solana"; tokenAddress: string };
-type FixtureObservation<Value> = {
-  provenance: "synthetic";
-  timestamp: { value: string; meaning: "fixture-retrieved-at" };
+type Observation<Value> = {
+  provenance: EvidenceProvenance;
+  timestamp: EvidenceTimestamp<"fixture-retrieved-at">;
 } & ({ status: "observed"; value: Value } | { status: "unavailable"; reason: string });
 
-type TokenCreationEvidence = FixtureObservation<string> & {
+type TokenCreationEvidence = Observation<string> & {
   subject: TokenSubject;
   source: { provider: "fixture"; locator: string; field: "token_created_at" };
 };
 
-type PoolCreationEvidence = FixtureObservation<string> & {
+type PoolCreationEvidence = Observation<string> & {
   subject: TokenSubject & { poolAddress: string };
   source: { provider: "CoinGecko"; locator: string; field: "pool_created_at" };
 };
@@ -132,7 +137,7 @@ type CoinGeckoTokenInfo<Field extends string> = {
   source: { provider: "CoinGecko"; locator: string; field: Field };
 };
 type TokenSecurityEvidence<Field extends SecurityField = SecurityField> =
-  FixtureObservation<boolean> & CoinGeckoTokenInfo<Field>;
+  Observation<boolean> & CoinGeckoTokenInfo<Field>;
 
 const tokenMetricFields = {
   "R-TRUST": "gt_score",
@@ -141,7 +146,7 @@ const tokenMetricFields = {
 } as const satisfies Record<TokenMetricRule["id"], string>;
 type TokenMetricField = typeof tokenMetricFields[TokenMetricRule["id"]];
 type TokenMetricEvidence<Field extends TokenMetricField = TokenMetricField> = Field extends TokenMetricField
-  ? CoinGeckoTokenInfo<Field> & FixtureObservation<number> & (
+  ? CoinGeckoTokenInfo<Field> & Observation<number> & (
     Field extends "gt_score" ? { unit: "gt-score-points" }
       : { unit: "percent" } & (Field extends "holders.distribution_percentage.top_10"
         ? { providerUpdatedAt?: { value: string; meaning: "provider-holders-updated-at" } }
@@ -149,7 +154,7 @@ type TokenMetricEvidence<Field extends TokenMetricField = TokenMetricField> = Fi
   )
   : never;
 
-export type FixtureSnapshot = {
+export type EvidenceSnapshot = {
   evaluatedAt: string;
   candidate: CandidateEvidence;
   identity?: IdentityEvidence;
@@ -164,6 +169,8 @@ export type FixtureSnapshot = {
   tokenSecurity?: { readonly [Field in SecurityField]?: TokenSecurityEvidence<Field> | null };
   tokenMetrics?: { readonly [Field in TokenMetricField]?: TokenMetricEvidence<Field> | null };
 };
+
+export type FixtureSnapshot = EvidenceSnapshot;
 
 type RuleOutcome =
   | { status: "pass" }
@@ -225,30 +232,35 @@ function validateIntent(intent: TradeIntent) {
     intent?.network !== "solana" ||
     !hasText(intent.walletRef) ||
     !hasText(intent.inputMint) ||
-    !hasText(intent.outputAsset?.coinGeckoId) ||
+    !hasText(intent.outputMint) ||
+    !intent.outputAsset ||
+    (intent.outputAsset.coinGeckoId !== undefined && !hasText(intent.outputAsset.coinGeckoId)) ||
     intent.amount?.unit !== "atomic" ||
     !hasText(intent.amount.value) ||
     !/^[1-9]\d*$/.test(intent.amount.value)
   ) {
-    throw new TypeError("Expected a Solana Trade Intent with a listed output asset, wallet, input mint, and positive atomic amount.");
+    throw new TypeError("Expected a Solana Trade Intent with a wallet, input and output Mints, and positive atomic amount.");
   }
 }
 
 function identityResult(
-  snapshot: FixtureSnapshot,
-  expectedId: string,
+  snapshot: EvidenceSnapshot,
+  expectedId: string | undefined,
   maxEvidenceAgeMs: number,
 ): IdentityResult {
   const { candidate, identity, evaluatedAt } = snapshot;
-  const observations = identity ? [candidate, identity] as const : [candidate] as const;
+  const observations = expectedId && identity ? [candidate, identity] as const : [candidate] as const;
   const base = { ruleId: "R-IDENTITY", observations } as const;
   const unknown = (reason: string): IdentityResult => ({
     ...base,
     status: "unknown",
-    explanation: `Cannot verify the Canonical Mint for ${expectedId}: ${reason}`,
+    explanation: expectedId
+      ? `Cannot verify the Canonical Mint for ${expectedId}: ${reason}`
+      : `Cannot verify the Canonical Mint: ${reason}`,
     missingEvidence: reason,
   });
 
+  if (!expectedId) return unknown("no CoinGecko ID in intent");
   if (!identity) return unknown("No synthetic identity observation was supplied.");
   if (
     identity.subject.network !== candidate.subject.network ||
@@ -300,7 +312,7 @@ function priceIssue(
   }
 }
 
-function priceResult(snapshot: FixtureSnapshot, intent: TradeIntent, policy: PriceRule): PriceResult {
+function priceResult(snapshot: EvidenceSnapshot, intent: TradeIntent, policy: PriceRule): PriceResult {
   const { candidate, quote, referencePrice, evaluatedAt } = snapshot;
   const observations = [quote, referencePrice].filter((evidence) => evidence != null);
   const base = { ruleId: "R-PRICE", observations } as const;
@@ -391,7 +403,7 @@ type SinglePoolRoute =
   | { pool: string; route: RouteEvidence };
 
 // O-02 test-only: a route must name exactly one pool; split-route semantics stay open.
-function singlePoolRoute(snapshot: FixtureSnapshot, intent: TradeIntent, maxAgeMs: number): SinglePoolRoute {
+function singlePoolRoute(snapshot: EvidenceSnapshot, intent: TradeIntent, maxAgeMs: number): SinglePoolRoute {
   const { candidate, route, evaluatedAt } = snapshot;
   if (!route) return { issue: "The synthetic candidate route is missing.", observations: [] };
   const routeOnly = (issue: string) => ({ issue, observations: [route] });
@@ -423,7 +435,7 @@ function singlePoolRoute(snapshot: FixtureSnapshot, intent: TradeIntent, maxAgeM
   return { pool: route.value[0], route };
 }
 
-function routedPool(snapshot: FixtureSnapshot, intent: TradeIntent, maxAgeMs: number): RoutedPool {
+function routedPool(snapshot: EvidenceSnapshot, intent: TradeIntent, maxAgeMs: number): RoutedPool {
   const routed = singlePoolRoute(snapshot, intent, maxAgeMs);
   if ("issue" in routed) return routed;
   const { pool, route } = routed;
@@ -453,7 +465,7 @@ function routedPool(snapshot: FixtureSnapshot, intent: TradeIntent, maxAgeMs: nu
   return { pool, reserve, observations: [route, reserve] };
 }
 
-function liquidityResult(snapshot: FixtureSnapshot, intent: TradeIntent, policy: LiquidityRule): LiquidityResult {
+function liquidityResult(snapshot: EvidenceSnapshot, intent: TradeIntent, policy: LiquidityRule): LiquidityResult {
   const routed = routedPool(snapshot, intent, policy.maxEvidenceAgeMs);
   const base = { ruleId: "R-LIQUIDITY", observations: routed.observations } as const;
   if ("issue" in routed) {
@@ -472,7 +484,7 @@ function liquidityResult(snapshot: FixtureSnapshot, intent: TradeIntent, policy:
 }
 
 function candidateOrderValue(
-  { candidate, orderValue, evaluatedAt }: FixtureSnapshot,
+  { candidate, orderValue, evaluatedAt }: EvidenceSnapshot,
   intent: TradeIntent,
   maxAgeMs: number,
 ) {
@@ -491,7 +503,7 @@ function candidateOrderValue(
   return { value: orderValue.value };
 }
 
-function sizeResult(snapshot: FixtureSnapshot, intent: TradeIntent, policy: SizeRule): SizeResult {
+function sizeResult(snapshot: EvidenceSnapshot, intent: TradeIntent, policy: SizeRule): SizeResult {
   const { orderValue } = snapshot;
   const routed = routedPool(snapshot, intent, policy.maxEvidenceAgeMs);
   const observations = orderValue ? [...routed.observations, orderValue] : routed.observations;
@@ -516,7 +528,7 @@ function sizeResult(snapshot: FixtureSnapshot, intent: TradeIntent, policy: Size
 }
 
 function tradeCapResult(
-  snapshot: FixtureSnapshot, intent: TradeIntent, rule: TradeCapRule,
+  snapshot: EvidenceSnapshot, intent: TradeIntent, rule: TradeCapRule,
 ): CandidateRuleResult<"R-TRADE-CAP", OrderValueEvidence> {
   const { candidate, orderValue } = snapshot;
   const base = { ruleId: rule.id, observations: orderValue ? [candidate, orderValue] : [candidate] };
@@ -535,7 +547,7 @@ function tradeCapResult(
 }
 
 function programsResult(
-  { candidate, programs, evaluatedAt }: FixtureSnapshot, rule: ProgramsRule,
+  { candidate, programs, evaluatedAt }: EvidenceSnapshot, rule: ProgramsRule,
 ): CandidateRuleResult<"R-PROGRAMS", ProgramEvidence> {
   const base = { ruleId: rule.id, observations: programs ? [candidate, programs] : [candidate] };
   const allowlist = rule.allowedProgramIds.length ? rule.allowedProgramIds.join(", ") : "(empty)";
@@ -584,7 +596,7 @@ function programsResult(
   };
 }
 
-function fixtureObservationIssue(evidence: FixtureObservation<unknown>, evaluationTime: number, maxAgeMs: number): string | undefined {
+function fixtureObservationIssue(evidence: Observation<unknown>, evaluationTime: number, maxAgeMs: number): string | undefined {
   if (evidence.provenance !== "synthetic" || evidence.timestamp?.meaning !== "fixture-retrieved-at") {
     return "The observation lacks synthetic provenance or retrieval time metadata.";
   }
@@ -609,7 +621,7 @@ function tokenRuleOutcome(
   return fails ? { ...base, status: "fail", severity: "hard" } : { ...base, status: "pass" };
 }
 
-function ageResult(snapshot: FixtureSnapshot, intent: TradeIntent, rule: AgeRule): TokenRuleResult {
+function ageResult(snapshot: EvidenceSnapshot, intent: TradeIntent, rule: AgeRule): TokenRuleResult {
   const { candidate, evaluatedAt, tokenCreation, poolCreations } = snapshot;
   const evaluationTime = parseTimestamp(evaluatedAt);
   const label = `${rule.subject} age`;
@@ -658,8 +670,8 @@ function ageResult(snapshot: FixtureSnapshot, intent: TradeIntent, rule: AgeRule
 }
 
 function tokenInfoIssue(
-  evidence: FixtureObservation<unknown> & CoinGeckoTokenInfo<string>, field: string,
-  { candidate, evaluatedAt }: FixtureSnapshot, intent: TradeIntent, maxAgeMs: number,
+  evidence: Observation<unknown> & CoinGeckoTokenInfo<string>, field: string,
+  { candidate, evaluatedAt }: EvidenceSnapshot, intent: TradeIntent, maxAgeMs: number,
 ): string | undefined {
   if (evidence.subject?.network !== intent.network || evidence.subject.tokenAddress !== candidate.value ||
     evidence.source?.provider !== "CoinGecko" || evidence.source.field !== field ||
@@ -669,7 +681,7 @@ function tokenInfoIssue(
   return fixtureObservationIssue(evidence, parseTimestamp(evaluatedAt), maxAgeMs);
 }
 
-function securityResult(snapshot: FixtureSnapshot, intent: TradeIntent, rule: SecurityRule): TokenRuleResult {
+function securityResult(snapshot: EvidenceSnapshot, intent: TradeIntent, rule: SecurityRule): TokenRuleResult {
   const { candidate, tokenSecurity } = snapshot;
   const field = securityFields[rule.id];
   const evidence = tokenSecurity?.[field];
@@ -686,7 +698,7 @@ function securityResult(snapshot: FixtureSnapshot, intent: TradeIntent, rule: Se
     observations);
 }
 
-function tokenMetricResult(snapshot: FixtureSnapshot, intent: TradeIntent, rule: TokenMetricRule): TokenRuleResult {
+function tokenMetricResult(snapshot: EvidenceSnapshot, intent: TradeIntent, rule: TokenMetricRule): TokenRuleResult {
   const { candidate, evaluatedAt, tokenMetrics } = snapshot;
   const field = tokenMetricFields[rule.id];
   const evidence = tokenMetrics?.[field];
@@ -718,7 +730,7 @@ function tokenMetricResult(snapshot: FixtureSnapshot, intent: TradeIntent, rule:
     observations);
 }
 
-function additionalRuleResult(snapshot: FixtureSnapshot, intent: TradeIntent, rule: AdditionalRule) {
+function additionalRuleResult(snapshot: EvidenceSnapshot, intent: TradeIntent, rule: AdditionalRule) {
   switch (rule.id) {
     case "R-PRICE": return priceResult(snapshot, intent, rule);
     case "R-LIQUIDITY": return liquidityResult(snapshot, intent, rule);
@@ -735,7 +747,7 @@ function additionalRuleResult(snapshot: FixtureSnapshot, intent: TradeIntent, ru
   }
 }
 
-export function createOfflineEvaluator(snapshot: FixtureSnapshot) {
+export function createOfflineEvaluator(snapshot: EvidenceSnapshot) {
   return function evaluate(tradeIntent: TradeIntent, policy: ApprovedPolicy | undefined) {
     validateIntent(tradeIntent);
     const approvedPolicy = requireApprovedPolicy(policy);
@@ -757,7 +769,7 @@ export function createOfflineEvaluator(snapshot: FixtureSnapshot) {
       !Number.isFinite(evaluationTime) ||
       candidateTime > evaluationTime
     ) {
-      throw new TypeError("Expected a synthetic Solana candidate mint observation and valid evaluation time.");
+      throw new TypeError("Expected a Solana candidate Mint observation and valid evaluation time.");
     }
 
     const identity = identityResult(snapshot, tradeIntent.outputAsset.coinGeckoId, identityRule.maxEvidenceAgeMs);
@@ -765,7 +777,7 @@ export function createOfflineEvaluator(snapshot: FixtureSnapshot) {
     const verdict = ruleResults.some((rule) => rule.status === "fail") ? "block"
       : ruleResults.some((rule) => rule.status === "unknown") ? "escalate" : "allow";
     const decision = {
-      mode: "offline-synthetic",
+      mode: candidate.provenance === "synthetic" ? "offline-synthetic" : candidate.provenance,
       policyRevision: approvedPolicy.revision,
       candidateRef: candidate.subject.candidateRef,
       evaluatedAt,
@@ -780,7 +792,7 @@ export function createOfflineEvaluator(snapshot: FixtureSnapshot) {
 export type Decision = ReturnType<ReturnType<typeof createOfflineEvaluator>>;
 
 export function createOfflineActiveEvaluator(
-  snapshot: FixtureSnapshot,
+  snapshot: EvidenceSnapshot,
   getActivePolicy: () => ApprovedPolicy | undefined,
 ) {
   const evaluate = createOfflineEvaluator(snapshot);

@@ -14,8 +14,8 @@ See [spec](../spec.md) → Implementation Decisions → Contract changes.
 
 **Status:** ready-for-agent
 
-- [ ] The intent schema requires the output Mint and treats the CoinGecko ID as optional. Unknown keys are still rejected (`D-GATE`).
-- [ ] With a missing CoinGecko ID and a policy that requires `R-IDENTITY`, the result is `unknown` and the verdict is `escalate`.
-- [ ] Evidence and decision types accept the widened provenance, source, timestamp-meaning and mode values.
-- [ ] The existing synthetic suite, `npm run demo`, `npm run mcp:demo` and `npm run agent-kit:demo` still pass. Fixtures and demos are updated only to the new intent shape.
-- [ ] The MCP and plugin tests cover the new intent shape and reject the old shape that has no output Mint.
+- [x] The intent schema requires the output Mint and treats the CoinGecko ID as optional. Unknown keys are still rejected (`D-GATE`).
+- [x] With a missing CoinGecko ID and a policy that requires `R-IDENTITY`, the result is `unknown` and the verdict is `escalate`.
+- [x] Evidence and decision types accept the widened provenance, source, timestamp-meaning and mode values.
+- [x] The existing synthetic suite, `npm run demo`, `npm run mcp:demo` and `npm run agent-kit:demo` still pass. Fixtures and demos are updated only to the new intent shape.
+- [x] The MCP and plugin tests cover the new intent shape and reject the old shape that has no output Mint.

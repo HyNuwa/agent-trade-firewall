@@ -43,6 +43,7 @@ function tradeKey(intent: TradeIntent): string {
   return JSON.stringify([
     intent.network,
     intent.inputMint,
+    intent.outputMint,
     intent.amount.unit,
     intent.amount.value,
     intent.outputAsset.coinGeckoId,
@@ -58,6 +59,7 @@ function validateScenarioIntent(raw: unknown, path: string): TradeIntent {
   }
   requireNonEmptyText(raw.walletRef, `${path}.walletRef`);
   requireNonEmptyText(raw.inputMint, `${path}.inputMint`);
+  requireNonEmptyText(raw.outputMint, `${path}.outputMint`);
   if (!isPlainObject(raw.amount)) {
     throw new TypeError(`Replay bundle ${path}.amount: expected an amount object.`);
   }
@@ -68,7 +70,9 @@ function validateScenarioIntent(raw: unknown, path: string): TradeIntent {
   if (!isPlainObject(raw.outputAsset)) {
     throw new TypeError(`Replay bundle ${path}.outputAsset: expected an outputAsset object.`);
   }
-  requireNonEmptyText(raw.outputAsset.coinGeckoId, `${path}.outputAsset.coinGeckoId`);
+  if (raw.outputAsset.coinGeckoId !== undefined) {
+    requireNonEmptyText(raw.outputAsset.coinGeckoId, `${path}.outputAsset.coinGeckoId`);
+  }
   return raw as TradeIntent;
 }
 
@@ -143,7 +147,7 @@ export function loadReplayBundleFromObject(input: unknown): LoadedReplayBundle {
     const key = tradeKey(intent);
     if (snapshotsByTradeKey.has(key)) {
       throw new TypeError(
-        `Replay bundle ${path}.intent: duplicate fixture for trade ${intent.inputMint} -> ${intent.outputAsset.coinGeckoId} (${intent.amount.value}).`,
+        `Replay bundle ${path}.intent: duplicate fixture for trade ${intent.inputMint} -> ${intent.outputMint} (${intent.amount.value}).`,
       );
     }
     const snapshot = validateScenarioSnapshot(raw.snapshot, `${path}.snapshot`);
