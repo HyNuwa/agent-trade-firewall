@@ -88,7 +88,7 @@ test("R-PRICE / D-EXPLAIN (2–3): an exact boundary passes and a tighter approv
   assert.equal(price?.ruleId, "R-PRICE");
   assert.equal(price.status, "pass");
   assert.deepEqual(price.observations, [quote, referencePrice]);
-  assert.match(price.explanation, /quote 1010000.*CoinGecko reference 1000000.*100 bps/i);
+  assert.match(price.explanation, /quote \$1\.01 vs \$1 CoinGecko reference.*deviation 100 bps, max 100 bps/i);
 
   const tighter = evaluate(intent, approve(99));
   assert.equal(tighter.policyRevision, "fixture-price-99bps");
@@ -96,13 +96,26 @@ test("R-PRICE / D-EXPLAIN (2–3): an exact boundary passes and a tighter approv
   assert.equal(tighter.ruleResults[1]?.status, "fail");
   assert.equal(tighter.ruleResults[1].severity, "hard");
   assert.deepEqual(tighter.ruleResults[1].observations, [quote, referencePrice]);
-  assert.match(tighter.ruleResults[1].explanation, /exceeds.*99 bps/i);
+  assert.match(tighter.ruleResults[1].explanation, /deviation 100 bps, max 99 bps/i);
 });
 
 test("R-PRICE (2): the absolute gap below market also blocks just outside the boundary", () => {
   const evaluate = createOfflineEvaluator({ ...snapshot, quote: { ...quote, value: "989999" } });
   assert.equal(evaluate(intent, approve(100)).verdict, "block");
 });
+
+for (const [limit, quotedPrice] of [[100, "10100001"], [0, "10000001"]] as const) {
+  test(`R-PRICE / D-EXPLAIN: a deviation of ${limit}.001 bps is shown beyond the ${limit} bps limit`, () => {
+    const exactQuote = { ...quote, value: quotedPrice };
+    const exactReference = { ...referencePrice, value: "10000000" };
+    const decision = createOfflineEvaluator({ ...snapshot, quote: exactQuote, referencePrice: exactReference })(intent, approve(limit));
+    assert.equal(decision.verdict, "block");
+    const price = decision.ruleResults[1];
+    assert.equal(price.status, "fail");
+    assert.match(price.explanation, new RegExp(`deviation >${limit} bps, max ${limit} bps`));
+    assert.deepEqual(price.observations, [exactQuote, exactReference]);
+  });
+}
 
 test("R-PRICE (2): unusable quotes and references retain their evidence and escalate", () => {
   const cases = [

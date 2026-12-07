@@ -111,12 +111,12 @@ test("R-AGE / D-EXPLAIN (8): each subject passes at its minimum and blocks one m
     const atMinimum = evaluate(snapshot, rule, ...securityRules);
     assert.equal(atMinimum.verdict, "allow");
     assert.equal(atMinimum.ruleResults[1].status, "pass");
-    assert.match(atMinimum.ruleResults[1].explanation, /86400000 ms, at or above the approved minimum of 86400000 ms/);
+    assert.match(atMinimum.ruleResults[1].explanation, /1 day, at or above the approved minimum of 1 day/);
     assert.deepEqual(atMinimum.ruleResults[1].observations, observations);
     const tooYoung = evaluate(snapshot, { ...rule, minAgeMs: minAgeMs + 1 }, ...securityRules);
     assert.equal(tooYoung.verdict, "block");
     assert.equal(tooYoung.ruleResults[1].status, "fail");
-    assert.match(tooYoung.ruleResults[1].explanation, /86400000 ms, below the approved minimum of 86400001 ms/);
+    assert.match(tooYoung.ruleResults[1].explanation, /1 day, below the approved minimum of 1 day \(difference: 1 ms\)/);
   }
 });
 

@@ -20,6 +20,7 @@ export type CoinGeckoPricingClient = {
 type PricingOptions = {
   clock?: () => Date;
   publicApi?: boolean;
+  beforeOnchainRequest?: () => Promise<void>;
 } & (
   | { mode?: "live"; fetch?: typeof globalThis.fetch; env?: Readonly<Record<string, string | undefined>> }
   | { mode: "recorded"; fetch: typeof globalThis.fetch }
@@ -31,7 +32,10 @@ export function createCoinGeckoPricingClient(options: PricingOptions = {}): Coin
   const key = options.mode === "recorded" || publicApi ? undefined : (options.env ?? process.env).API_COINGECKO;
   if (options.mode !== "recorded" && !publicApi && !key?.trim()) throw new TypeError("API_COINGECKO is required in live mode.");
   const headers: Record<string, string> = key ? { "x-cg-pro-api-key": key } : {};
-  const get = (path: string) => getProviderJson(fetch, clock, "CoinGecko", coinGeckoUrl(path, publicApi), headers);
+  const get = async (path: string) => {
+    if (options.beforeOnchainRequest) await options.beforeOnchainRequest();
+    return getProviderJson(fetch, clock, "CoinGecko", coinGeckoUrl(path, publicApi), headers);
+  };
 
   return {
     async getPrices(mints) {

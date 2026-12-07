@@ -119,7 +119,7 @@ test("R-LIQUIDITY / D-EXPLAIN (7): the routed pool's reserve passes at the appro
   assert.deepEqual(atMinimum.ruleResults[1], {
     ruleId: "R-LIQUIDITY",
     status: "pass",
-    explanation: "CoinGecko reserve 50000000000 micro-USD for routed pool fixture-routed-pool is at or above the approved minimum of 50000000000 micro-USD.",
+    explanation: "CoinGecko reserve $50000 for routed pool fixture-routed-pool is at or above the approved minimum of $50000.",
     observations: [route, reserve],
   });
 
@@ -129,7 +129,7 @@ test("R-LIQUIDITY / D-EXPLAIN (7): the routed pool's reserve passes at the appro
     ruleId: "R-LIQUIDITY",
     status: "fail",
     severity: "hard",
-    explanation: "CoinGecko reserve 50000000000 micro-USD for routed pool fixture-routed-pool is below the approved minimum of 50000000001 micro-USD.",
+    explanation: "CoinGecko reserve $50000 for routed pool fixture-routed-pool is below the approved minimum of $50000.000001.",
     observations: [route, reserve],
   });
 

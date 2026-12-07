@@ -13,12 +13,36 @@ npm ci --ignore-scripts --no-audit --no-fund
 npm run demo
 ```
 
-`npm run demo` calls the same MCP `evaluate` tool over an in-memory transport and approves `provider-demo-v1` independently of the illustrative prompt:
+`npm run demo` calls the same MCP `evaluate` tool over an in-memory transport and approves `provider-demo-v2` independently of the illustrative prompt:
 
 1. **Override rejected:** MCP rejects untrusted `override` and `policy` arguments with `VALIDATION_ERROR` before evaluating the request.
-2. **BONK look-alike blocked:** CoinGecko's onchain GeckoTerminal pool search returned the symbol `BONK` for `CK6JS9WUaqo1UTotacuuXB4y3X4QGoHUWktMkgVGY3C6`. This is a look-alike, not an accusation of fraud. `R-IDENTITY` blocks because CoinGecko's Canonical Mint for `bonk` is `DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263`. No Jupiter candidate is requested for this identity check.
-3. **New pump.fun pool escalated:** the capture selected a pool about 95 seconds after its reported creation. That is **pool** age, not a claim about Mint creation. The Trade Intent has no verified CoinGecko ID, so `R-IDENTITY` is unknown; the demo does not request a Jupiter candidate for it.
-4. **Small USDC swap allowed by this demo policy:** a real unsigned Jupiter candidate for 0.001 SOL into listed Solana USDC passed Canonical Mint, 5% Quote deviation, and $2 input principal cap checks. This does not authorize signing or attest to token safety or route liquidity.
+2. **BONK look-alike blocked:** CoinGecko's onchain GeckoTerminal pool search returned the symbol `BONK` for `CK6JS9WUaqo1UTotacuuXB4y3X4QGoHUWktMkgVGY3C6`. This is a look-alike, not an accusation of fraud. `R-IDENTITY` blocks because CoinGecko's Canonical Mint for `bonk` is `DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263`; token info and the routed pool supply additional Rule Results.
+3. **Recently created pump.fun pool blocked:** Jupiter routed through a pool that was about 2.7 minutes old at evaluation, with less than $50,000 in reserve and a GeckoTerminal score below 50. That is **pool** age, not a claim about Mint creation. The Trade Intent has no verified CoinGecko ID, and top-10 holder share was unavailable; both Rule Results stay unknown, while the known hard failures block.
+4. **Small canonical BONK swap allowed:** a real unsigned Jupiter Swap Candidate for 0.001 SOL into the Canonical Mint passes all 11 rules. This is the same ticker as the look-alike above, not the same Mint. USDC is not the healthy target because its active mint and freeze authorities would fail this policy.
+5. **Unknown Evidence escalates:** an explicitly illustrative rerun of the canonical BONK Trade Intent omits the market client. The Canonical Mint still passes; the missing Jupiter Swap Candidate and other market Evidence do not. No signer is connected to any scenario.
+
+The thresholds below are **demo values, not production defaults**. All enabled rules are required; known failures hard-block. Evidence may be at most two minutes old except for `R-HOLDERS`, which permits up to 24 hours for the provider's holder update.
+
+| Rule | Demo policy |
+| --- | --- |
+| `R-IDENTITY` | Candidate output Mint must match the CoinGecko Canonical Mint. |
+| `R-PRICE` | Maximum absolute deviation from the CoinGecko Reference Price: 500 bps (5%). |
+| `R-TRADE-CAP` | Maximum input principal: $2. |
+| `R-MINT-AUTHORITY`, `R-FREEZE-AUTHORITY` | Both authorities must be confirmed inactive. |
+| `R-TRUST` | Minimum GeckoTerminal score: 50 out of 100. Canonical BONK was about 59 at capture. |
+| `R-HOLDERS` | Maximum top-10 holder share: 50%. Canonical BONK was about 41% at capture. |
+| `R-DEVELOPER` | Maximum developer holding: 5%. |
+| `R-LIQUIDITY` | Minimum reserve in the routed pool: $50,000. |
+| `R-AGE` | Minimum age of the routed pool: one day. |
+| `R-PROGRAMS` | Allow only the five top-level program IDs below. This does not verify inner instructions. |
+
+- System: `11111111111111111111111111111111`
+- Compute Budget: `ComputeBudget111111111111111111111111111111`
+- Associated Token: `ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL`
+- SPL Token: `TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA`
+- Jupiter: `JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4`
+
+`R-HONEYPOT` is not enabled: CoinGecko reports the honeypot signal as unknown on Solana. The demo enforces the Solana authority checks for equivalent sell-blocking risks: an active mint authority and an active freeze authority. These checks do not prove the absence of all sell restrictions.
 
 The [committed recordings](fixtures/recordings/demo) were captured **2026-12-07 UTC** from CoinGecko public REST, CoinGecko's public GeckoTerminal onchain API, and keyless Jupiter Swap V2 Build. The public capture uses GeckoTerminal's Solana new-pools feed filtered to pump.fun, not the Pro megafilter. It serves the original responses at their original retrieval and evaluation times. Public top-trader requests returned HTTP 401 and are shown as unavailable, not zero. The demo labels Evidence as `recorded` or `live`; the older synthetic storyline is available separately with `npm run demo -- --synthetic`.
 
@@ -41,9 +65,9 @@ npm run demo -- --live --record ./demo-capture
 npm run demo -- --replay ./demo-capture
 ```
 
-Pro mode selects a pump.fun pool at run time from the CoinGecko onchain megafilter sorted by pool creation time, requiring the pool to be less than 30 minutes old. If discovery or the required data for the BONK/USDC checks is unavailable, the demo labels the reason and shows the committed recording as a separate offline example. A replay `ALLOW` is not a replacement for a live decision. Use a separate capture directory: `--record` writes one provider-response file per completed scenario, and an interrupted or unavailable discovery may leave an incomplete capture.
+Pro mode selects a pump.fun pool at run time from the CoinGecko onchain megafilter sorted by pool creation time, requiring the pool to be less than 30 minutes old. If discovery is unavailable, the demo labels the reason and shows the committed recording as a separate offline example. After a Trade Intent is evaluated, missing required Evidence remains `unknown` in its live Decision. A replay `ALLOW` is not a replacement for a live Decision. Use a separate capture directory: `--record` writes one provider-response file per completed scenario, including `unknown-evidence.json` when the illustrative rerun occurs. For older captures without that file, the illustration reuses `healthy.json` with the market client disabled. An interrupted capture may be incomplete.
 
-To reproduce the keyless capture method, set the same public taker variable and use `npm run demo -- --public --record ./public-demo-capture`. Public endpoint coverage and rate limits differ from Pro; current market conditions can change verdicts in both live modes.
+To reproduce the keyless capture method, set the same public taker variable and use `npm run demo -- --public --record ./public-demo-capture`. Public onchain requests are paced, so allow several minutes. The BONK example constrains Jupiter Build to 18 route accounts to favor a simple route; the pump.fun example asks for the Pump.fun DEX. Pool age and liquidity remain unknown if Jupiter returns a split/multi-pool route or CoinGecko cannot match its pool. Public endpoint coverage and rate limits differ from Pro; current market conditions can change verdicts in both live modes.
 
 ## How CoinGecko API is used
 
