@@ -1,17 +1,19 @@
 import { createHash } from "node:crypto";
 import { type CoinGeckoClient } from "./coingecko.ts";
 import { type EvidenceSnapshot, type TradeIntent } from "./evaluate.ts";
+import { gatherMarket, type MarketClients } from "./live-market.ts";
 import { isSolanaProgramId as isSolanaAddress, requireApprovedPolicy, type ApprovedPolicy } from "./policy.ts";
 
 export type EvidenceClients = {
   coinGecko: CoinGeckoClient;
   clock: () => Date;
+  market?: MarketClients;
 };
 
 export async function gatherEvidence(
   intent: TradeIntent,
   policy: ApprovedPolicy,
-  { coinGecko, clock }: EvidenceClients,
+  { coinGecko, clock, market }: EvidenceClients,
 ): Promise<EvidenceSnapshot> {
   const approved = requireApprovedPolicy(policy);
   if (approved.scope.network !== intent.network || approved.scope.walletRef !== intent.walletRef) {
@@ -20,28 +22,35 @@ export async function gatherEvidence(
   if (!isSolanaAddress(intent.inputMint) || !isSolanaAddress(intent.outputMint)) {
     throw new TypeError("Live Trade Intent requires valid Solana input and output Mints.");
   }
+  if (intent.amount?.unit !== "atomic" || typeof intent.amount.value !== "string" || !/^[1-9]\d*$/.test(intent.amount.value)) {
+    throw new TypeError("Live Trade Intent requires a positive atomic input amount.");
+  }
   const { coinGeckoId } = intent.outputAsset;
   if (coinGeckoId && (!coinGeckoId.isWellFormed() || coinGeckoId === "." || coinGeckoId === "..")) {
     throw new TypeError("Live Trade Intent requires a valid CoinGecko ID when one is supplied.");
   }
-  const identityRequest = coinGeckoId ? coinGecko.getCanonicalMint(coinGeckoId) : Promise.resolve(undefined);
-  const [{ identity, evaluatedAt }, traderObservations] = await Promise.all([
-    identityRequest.then((identity) => ({ identity, evaluatedAt: clock().toISOString() })),
+  const verdictEvidence = Promise.all([
+    coinGeckoId ? coinGecko.getCanonicalMint(coinGeckoId) : undefined,
+    market ? gatherMarket(intent, market) : undefined,
+  ]).then(([identity, completeMarket]) => ({ identity, completeMarket, evaluatedAt: clock().toISOString() }));
+  const [{ identity, completeMarket, evaluatedAt }, traderObservations] = await Promise.all([
+    verdictEvidence,
     coinGecko.getTopTraders(intent.outputMint),
   ]);
+  const candidate = {
+    subject: {
+      network: intent.network,
+      candidateRef: `intent-${createHash("sha256").update(JSON.stringify(intent)).digest("hex")}`,
+    },
+    source: { provider: "Trade Intent", locator: "outputMint" },
+    timestamp: { meaning: "candidate-observed-at", value: evaluatedAt },
+    provenance: "live",
+    value: intent.outputMint,
+    unit: "solana-mint",
+  } as const;
   return {
     evaluatedAt,
-    candidate: {
-      subject: {
-        network: intent.network,
-        candidateRef: `intent-${createHash("sha256").update(JSON.stringify(intent)).digest("hex")}`,
-      },
-      source: { provider: "Trade Intent", locator: "outputMint" },
-      timestamp: { meaning: "candidate-observed-at", value: evaluatedAt },
-      provenance: "live",
-      value: intent.outputMint,
-      unit: "solana-mint",
-    },
+    ...(completeMarket?.(candidate) ?? { candidate }),
     identity: identity ?? {
       subject: { network: intent.network },
       source: { provider: "CoinGecko", locator: "/coins/{id}", field: "platforms.solana" },
@@ -51,7 +60,9 @@ export async function gatherEvidence(
       reason: "no CoinGecko ID in intent",
     },
     unavailableRuleEvidence: Object.fromEntries(
-      approved.rules.slice(1).map(({ id }) => [id, "not gathered yet"]),
+      approved.rules.slice(1).filter(({ id }) =>
+        !completeMarket || (id !== "R-PRICE" && id !== "R-PROGRAMS" && id !== "R-TRADE-CAP"),
+      ).map(({ id }) => [id, "not gathered yet"]),
     ),
     traderObservations,
   };
