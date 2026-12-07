@@ -4,7 +4,9 @@ export type PriceRule = RequiredRule & Readonly<{ id: "R-PRICE"; maxDeviationBps
 export type LiquidityRule = RequiredRule & Readonly<{ id: "R-LIQUIDITY"; minReserveMicroUsd: number }>;
 export type SizeRule = RequiredRule & Readonly<{ id: "R-SIZE"; maxOrderBpsOfReserve: number }>;
 export type TradeCapRule = RequiredRule & Readonly<{ id: "R-TRADE-CAP"; maxSpendMicroUsd: number }>;
-export type ProgramsRule = RequiredRule & Readonly<{ id: "R-PROGRAMS"; allowedProgramIds: readonly string[] }>;
+export type ProgramsRule = RequiredRule & Readonly<{
+  id: "R-PROGRAMS"; allowedProgramIds: readonly string[]; allowedVenues?: readonly string[];
+}>;
 export type SimulationRule = RequiredRule & Readonly<{ id: "R-SIMULATION" }>;
 export type MarketRule = PriceRule | LiquidityRule | SizeRule;
 export type AgeRule = RequiredRule & Readonly<{ id: "R-AGE"; subject: "token" | "pool"; minAgeMs: number }>;
@@ -34,7 +36,7 @@ function invalid(path: string, message: string): never {
   throw new TypeError(`Draft Policy ${path}: ${message}.`);
 }
 
-function fields<K extends string>(value: unknown, path: string, keys: readonly K[]): Record<K, unknown> {
+function fields<K extends string>(value: unknown, path: string, keys: readonly K[], optional: readonly K[] = []): Record<K, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return invalid(path, "expected a structured object");
   }
@@ -47,7 +49,7 @@ function fields<K extends string>(value: unknown, path: string, keys: readonly K
       invalid(`${path}.${String(key)}`, "unsupported field; remove it or use a supported constraint");
     }
   }
-  return Object.fromEntries(keys.map((key) => {
+  return Object.fromEntries(keys.filter((key) => !optional.includes(key) || Object.hasOwn(value, key)).map((key) => {
     const descriptor = Object.getOwnPropertyDescriptor(value, key);
     if (!descriptor) return invalid(`${path}.${key}`, "required field is missing");
     if (!descriptor.enumerable || !("value" in descriptor)) {
@@ -115,6 +117,26 @@ export function isTokenMetricValue(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 100;
 }
 
+export function isVenueLabel(value: unknown): value is string {
+  return typeof value === "string" && value.length <= 80 && value === value.trim() &&
+    /^[a-z\d][a-z\d ._+()/-]*$/i.test(value) && !/^(unknown|null)$/i.test(value);
+}
+
+function requireVenues(value: unknown, path: string): readonly string[] {
+  if (!Array.isArray(value) || value.length === 0 || Reflect.ownKeys(value).length !== value.length + 1) {
+    return invalid(path, "expected a non-empty list of Jupiter venue labels");
+  }
+  const labels = Array.from({ length: value.length }, (_, index) => {
+    const entry = Object.getOwnPropertyDescriptor(value, String(index));
+    if (!entry?.enumerable || !("value" in entry) || !isVenueLabel(entry.value)) {
+      return invalid(`${path}[${index}]`, "expected a Jupiter venue label");
+    }
+    return entry.value;
+  });
+  if (new Set(labels).size !== labels.length) return invalid(path, "duplicate venue labels");
+  return Object.freeze(labels);
+}
+
 function isAdditionalRuleId(id: unknown): id is AdditionalRule["id"] {
   return typeof id === "string" && optionalRuleIds.includes(id);
 }
@@ -138,14 +160,16 @@ function validateRule(value: unknown, path: string, id: "R-IDENTITY" | Additiona
     ? integerThresholds[id] : undefined;
   const metricField = id === "R-TRUST" || id === "R-HOLDERS" || id === "R-DEVELOPER" ? tokenMetricThresholds[id] : undefined;
   const rule = fields(value, path, id === "R-AGE" ? [...common, "subject", "minAgeMs"]
-    : id === "R-PROGRAMS" ? [...common, "allowedProgramIds"]
-    : threshold ? [...common, threshold.field] : metricField ? [...common, metricField] : common);
+    : id === "R-PROGRAMS" ? [...common, "allowedProgramIds", "allowedVenues"]
+    : threshold ? [...common, threshold.field] : metricField ? [...common, metricField] : common, ["allowedVenues"]);
   if (rule.required !== true) invalid(`${path}.required`, "expected true");
   if (rule.onFailure !== "block") invalid(`${path}.onFailure`, 'expected "block"');
   const maxEvidenceAgeMs = requireNonNegativeInteger(rule.maxEvidenceAgeMs, `${path}.maxEvidenceAgeMs`, "milliseconds");
   const base = { id, required: true, onFailure: "block", maxEvidenceAgeMs } as const;
   if (id === "R-PROGRAMS") {
-    return Object.freeze({ ...base, allowedProgramIds: requireProgramIds(rule.allowedProgramIds, `${path}.allowedProgramIds`) });
+    const allowedProgramIds = requireProgramIds(rule.allowedProgramIds, `${path}.allowedProgramIds`);
+    const allowedVenues = Object.hasOwn(rule, "allowedVenues") ? requireVenues(rule.allowedVenues, `${path}.allowedVenues`) : undefined;
+    return Object.freeze({ ...base, allowedProgramIds, ...(allowedVenues ? { allowedVenues } : {}) });
   }
   if (id === "R-AGE") {
     const { subject, minAgeMs } = rule;

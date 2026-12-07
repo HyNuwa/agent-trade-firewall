@@ -29,16 +29,14 @@ function inUnit<Unit extends string>(value: ReturnType<typeof positiveValue>, un
   return value.status === "observed" ? { ...value, unit } : value;
 }
 
-function exactPrice({ numerator, denominator }: Fraction, belowPrecision: string) {
-  const rounded = positiveValue((numerator + denominator / 2n) / denominator, belowPrecision);
-  if (rounded.status === "unavailable") return rounded;
+function exactPrice({ numerator, denominator }: Fraction) {
+  const rounded = (numerator + denominator / 2n) / denominator;
   let divisor = numerator;
   let remainder = denominator;
   while (remainder !== 0n) [divisor, remainder] = [remainder, divisor % remainder];
-  return {
-    ...rounded,
-    exactValue: { numerator: (numerator / divisor).toString(), denominator: (denominator / divisor).toString() },
-  };
+  const exactValue = { numerator: (numerator / divisor).toString(), denominator: (denominator / divisor).toString() };
+  return { status: "observed" as const,
+    value: rounded > 0n ? rounded.toString() : `${exactValue.numerator}/${exactValue.denominator}`, exactValue };
 }
 
 function unavailableReason(result: Retrieved<unknown> | undefined, missing: string) {
@@ -60,13 +58,14 @@ export function simulationEvidence(
 }
 
 export async function gatherMarket(
-  intent: TradeIntent, { jupiter, pricing }: MarketClients, poolClient?: Pick<CoinGeckoClient, "getRoutePools">,
+  intent: TradeIntent, { jupiter, pricing }: MarketClients, allowedVenues?: readonly string[],
+  poolClient?: Pick<CoinGeckoClient, "getRoutePools">,
   simulation?: { rpc?: SolanaRpcClient; mode: "live" | "recorded" },
 ) {
   const { network, inputMint, outputMint, amount: { value: inputAmountAtomic } } = intent;
   const mints = [...new Set([inputMint, outputMint])];
   const [build, prices, decimals] = await Promise.all([
-    jupiter.build(intent).then(async (result) => {
+    jupiter.build(intent, allowedVenues).then(async (result) => {
       const { instructions, route } = result;
       const [pools, simulated] = await Promise.all([
         poolClient && route.status === "observed" ? poolClient.getRoutePools(outputMint, route.value) : undefined,
@@ -83,7 +82,7 @@ export async function gatherMarket(
     }),
     pricing.getPrices(mints), pricing.getDecimals(mints),
   ]);
-  const { quote: builtQuote, instructions, route, pools, simulated } = build;
+  const { quote: builtQuote, instructions, route, pools, simulated, requestedVenues } = build;
   const input = prices.get(inputMint);
   const output = prices.get(outputMint);
   const inputDecimals = decimals.get(inputMint);
@@ -101,7 +100,7 @@ export async function gatherMarket(
 
   const outputPrice = price(output);
   const reference = "reason" in outputPrice ? unavailable(outputPrice.reason)
-    : exactPrice(outputPrice, "CoinGecko reference price is below micro-USD precision.");
+    : exactPrice(outputPrice);
   const inputPrice = price(input);
   const order = "reason" in inputPrice ? inputPrice : inputDecimals?.status !== "observed"
     ? { reason: unavailableReason(inputDecimals, "CoinGecko input Mint decimals are missing.") }
@@ -119,7 +118,7 @@ export async function gatherMarket(
       : exactPrice({
         numerator: order.numerator * 10n ** BigInt(outputDecimals.value),
         denominator: order.denominator * BigInt(builtQuote.value),
-      }, "Jupiter quote is below micro-USD precision.");
+      });
 
   return (fallbackCandidate: EvidenceSnapshot["candidate"]) => {
     const { provenance } = fallbackCandidate;
@@ -142,13 +141,16 @@ export async function gatherMarket(
           source: { ...fromBuild, field: routeField },
           provenance, timestamp: timestamp(route.retrievedAt),
           ...(route.status === "observed"
-            ? { status: "observed", value: route.value, unit: "solana-pool-addresses" }
+            ? { status: "observed", value: route.value.map(({ poolAddress }) => poolAddress), unit: "solana-pool-addresses" }
             : unavailable(route.reason)),
         },
         ...pools,
       } : {}),
       programs: {
         subject: candidate.subject, source: fromBuild, provenance, timestamp: timestamp(instructions.retrievedAt),
+        ...(requestedVenues ? { requestedVenues } : {}),
+        ...(requestedVenues && route.status === "observed"
+          ? { routedVenues: route.value.map(({ label }) => label ?? null) } : {}),
         ...(instructions.status === "observed"
           ? { status: "observed", value: instructions.value.programIds, unit: "solana-program-ids", coverage: "complete" }
           : unavailable(instructions.reason)),

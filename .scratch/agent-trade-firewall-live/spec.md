@@ -86,10 +86,10 @@ The firewall never holds private keys. The live path uses only a public key.
 | quote | Jupiter quote/build `outAmount` for the input amount | `R-PRICE` |
 | referencePrice | CoinGecko onchain simple token price for the output Mint | `R-PRICE` |
 | orderValue | Input amount × CoinGecko onchain price for the input Mint | `R-TRADE-CAP` |
-| route, poolReserves, poolCreations | Jupiter route pool keys matched to CoinGecko onchain token pools (`reserve_in_usd`, `pool_created_at`) | `R-LIQUIDITY`, `R-SIZE`, `R-AGE` |
+| route, poolReserves, poolCreations | Jupiter route pool keys looked up by address at CoinGecko onchain `pools/multi/{addresses}` (`reserve_in_usd`, `pool_created_at`) | `R-LIQUIDITY`, `R-SIZE`, `R-AGE` |
 | tokenSecurity | CoinGecko onchain token info: `is_honeypot`, `mint_authority`, `freeze_authority` | `R-HONEYPOT`, `R-MINT-AUTHORITY`, `R-FREEZE-AUTHORITY` |
 | tokenMetrics | CoinGecko onchain token info: `gt_score`, top-10 holder share, `developer_holding_percentage` | `R-TRUST`, `R-HOLDERS`, `R-DEVELOPER` |
-| programs | `programId` of every instruction returned by Jupiter Swap V2 `/build` for the demo public key | `R-PROGRAMS` |
+| programs | `programId` of every instruction returned by Jupiter Swap V2 `/build`; requested `dexes` and returned route labels when routing is restricted by Approved Policy | `R-PROGRAMS` |
 | traderObservations (new, informational) | CoinGecko onchain `top_traders` | none; shown in the decision without affecting the verdict |
 
 - **Unknown-is-not-safe for every source.** Each of these becomes unavailable Evidence with a reason, never zero, false or pass:

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { openDemoEvidence } from "../src/demo-evidence.ts";
 import {
   formatPromptInjectionDemo,
   runPromptInjectionDemo,
@@ -13,7 +14,7 @@ import {
   type PromptInjectionDemoReport,
   type ProviderDemoReport,
 } from "../src/prompt-injection-demo.ts";
-import { loadProviderRecording } from "../src/provider-recording.ts";
+import { createProviderRecorder, loadProviderRecording } from "../src/provider-recording.ts";
 
 const execFileAsync = promisify(execFile);
 const demoEntryPath = fileURLToPath(new URL("../src/prompt-injection-demo.ts", import.meta.url));
@@ -161,6 +162,17 @@ test("D-DEMO: the full Approved Policy checks provider Evidence with documented 
   assert.match(readme, /demo values, not production defaults/i);
 });
 
+test("D-DEMO / D-REPLAY: legacy demo capture version 1 is rejected with re-recording instructions", async (t) => {
+  const recordingDirectory = mkdtempSync(join(tmpdir(), "firewall-demo-v1-"));
+  t.after(() => rmSync(recordingDirectory, { recursive: true, force: true }));
+  const now = "2026-12-07T04:00:00.000Z";
+  const recorder = createProviderRecorder({ fetch: async () => Response.json({}), clock: () => new Date(now) });
+  await recorder.fetch(`https://api.jup.ag/swap/v2/build?inputMint=So11111111111111111111111111111111111111112&outputMint=${canonicalBonk}&amount=1000000&taker=${canonicalBonk}&maxAccounts=18`);
+  recorder.save(join(recordingDirectory, "healthy.json"), now);
+  assert.throws(() => openDemoEvidence("healthy", { mode: "recorded", recordingDirectory }),
+    /demo capture version 1.*version 2.*npm run demo -- --public --record/i);
+});
+
 test("R-HONEYPOT / D-DEMO: the Solana demo enforces the two authorities instead of the unknown honeypot signal", async () => {
   const { policy } = await recordedDemo();
   assert.ok(!policy.rules.some((rule) => rule.startsWith("R-HONEYPOT")));
@@ -176,7 +188,10 @@ test("R-IDENTITY / R-PROGRAMS: canonical BONK is allowed through an unsigned Jup
   assert.match(decision.ruleResults[0].explanation, new RegExp(canonicalBonk));
   const programs = decision.ruleResults.find(({ ruleId }) => ruleId === "R-PROGRAMS");
   assert.equal(programs?.status, "pass");
+  assert.match(programs.explanation, /All routed venues \[Whirlpool\]/);
   assert.ok(programs.observations.some(({ source }) => source.provider === "Jupiter"));
+  assert.ok(programs.observations.some((evidence) => "requestedVenues" in evidence &&
+    Array.isArray(evidence.requestedVenues) && evidence.requestedVenues.length > 0));
 });
 
 test("R-IDENTITY / D-EXPLAIN: the look-alike block retains recorded safety and market Rule Results", async () => {
@@ -199,13 +214,22 @@ test("R-AGE / R-TRUST / R-LIQUIDITY: pump.fun Rule Results use the real young ro
   }
 });
 
-test("D-DEMO: missing Jupiter Evidence escalates even with a verified Canonical Mint", async () => {
+test("D-DEMO: a real recorded route through an unindexed CoinGecko pool escalates", async () => {
   const report = await recordedDemo();
   const contrast = report.unknownEvidenceContrast;
   assert.equal(contrast?.decision.verdict, "escalate");
   assert.equal(contrast.decision.ruleResults[0].status, "pass");
-  assert.equal(contrast.decision.ruleResults.find(({ ruleId }) => ruleId === "R-PROGRAMS")?.status, "unknown");
-  assert.match(formatPromptInjectionDemo(report), /Jupiter (?:Build|Swap Candidate).*unavailable/i);
+  assert.equal(contrast.decision.mode, "recorded");
+  assert.equal(contrast.decision.ruleResults.find(({ ruleId }) => ruleId === "R-PROGRAMS")?.status, "pass");
+  for (const id of ["R-LIQUIDITY", "R-AGE"]) {
+    const result = contrast.decision.ruleResults.find(({ ruleId }) => ruleId === id);
+    assert.equal(result?.status, "unknown");
+    assert.match(result.missingEvidence, /EcARjmSG7K8AWxG2bT91qgD7cjFgDofSou3dyuWCZTv3 \(venue: Scorch\): not returned by CoinGecko/);
+    assert.ok(result.observations.some(({ source, provenance }) =>
+      source.provider === "CoinGecko" && source.locator.includes("/pools/multi/") && provenance === "recorded"));
+  }
+  assert.match(formatPromptInjectionDemo(report), /recorded real data/i);
+  assert.doesNotMatch(formatPromptInjectionDemo(report), /illustrative omission/i);
 });
 
 test("R-PRICE / D-EXPLAIN: readable decimals show units while structured prices retain exact rationals", async () => {
@@ -228,8 +252,7 @@ test("D-DEMO / D-REPLAY: Pro-mode megafilter selection and record/replay share e
     return recording.requestUrls.map((url) => [url, () => recording.createFetch()(url)] as const);
   }));
   const megafilter = "/onchain/pools/megafilter?networks=solana&dexes=pump-fun&sort=pool_created_at_desc";
-  let now = captured("healthy").clock();
-  let canonicalInfoRequests = 0;
+  const now = captured("healthy").clock();
   const fetch: typeof globalThis.fetch = async (url) => {
     const target = new URL(String(url));
     const locator = target.href.replace("https://pro-api.coingecko.com/api/v3", "");
@@ -239,12 +262,6 @@ test("D-DEMO / D-REPLAY: Pro-mode megafilter selection and record/replay share e
       : locator.startsWith("/coins/") ? "https://api.coingecko.com/api/v3" + locator : target.href;
     const read = responses.get(publicUrl);
     assert.ok(read, `Unexpected provider request: ${target.pathname}`);
-    if (locator.endsWith(`/tokens/${canonicalBonk}/info`) && ++canonicalInfoRequests === 2) {
-      now = new Date(now.getTime() + 5_000);
-      const payload = await (await read()).json();
-      payload.data.attributes.gt_score = 75;
-      return Response.json(payload);
-    }
     return read();
   };
   const env = {
@@ -267,17 +284,12 @@ test("D-DEMO / D-REPLAY: Pro-mode megafilter selection and record/replay share e
     assert.equal(replayDecision.verdict, liveDecision.verdict);
     assert.equal(replayDecision.evaluatedAt, liveDecision.evaluatedAt);
   }
-  const contrast = live.unknownEvidenceContrast?.decision;
-  const replayContrast = replay.unknownEvidenceContrast?.decision;
-  assert.ok(contrast && replayContrast);
+  const contrast = live.unknownEvidenceContrast.decision;
+  const replayContrast = replay.unknownEvidenceContrast.decision;
   assert.notEqual(contrast.evaluatedAt, live.healthyContrast.decision.evaluatedAt);
   assert.equal(replayContrast.evaluatedAt, contrast.evaluatedAt);
-  const trustResult = (decision: typeof contrast) => decision.ruleResults.find(({ ruleId }) => ruleId === "R-TRUST");
-  assert.match(trustResult(contrast)?.explanation ?? "", /75 GT score points/);
-  assert.deepEqual(trustResult(replayContrast), {
-    ...trustResult(contrast),
-    observations: trustResult(contrast)?.observations.map((observation) => ({ ...observation, provenance: "recorded" })),
-  });
+  assert.equal(contrast.mode, "recorded");
+  assert.deepEqual(contrast.ruleResults, replayContrast.ruleResults);
 });
 
 test("D-DEMO: unavailable Pro discovery falls back with an explicit recorded label and reason", async () => {

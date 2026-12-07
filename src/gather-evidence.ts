@@ -41,10 +41,11 @@ export async function gatherEvidence(
   const needsPools = approved.rules.some((rule) => rule.id === "R-LIQUIDITY" || rule.id === "R-SIZE" ||
     (rule.id === "R-AGE" && rule.subject === "pool"));
   const needsSimulation = approved.rules.some(({ id }) => id === "R-SIMULATION");
+  const allowedVenues = approved.rules.find((rule) => rule.id === "R-PROGRAMS")?.allowedVenues;
   const verdictEvidence = Promise.all([
     coinGeckoId ? coinGecko.getCanonicalMint(coinGeckoId) : undefined,
     approved.rules.some(({ id }) => tokenInfoRuleIds.has(id)) ? coinGecko.getTokenInfo(intent.outputMint) : undefined,
-    market ? gatherMarket(intent, market, needsPools ? coinGecko : undefined, needsSimulation ? { mode, rpc } : undefined) : undefined,
+    market ? gatherMarket(intent, market, allowedVenues, needsPools ? coinGecko : undefined, needsSimulation ? { mode, rpc } : undefined) : undefined,
   ]).then(([identity, tokenInfo, completeMarket]) => ({ identity, tokenInfo, completeMarket, evaluatedAt: clock().toISOString() }));
   const [{ identity, tokenInfo, completeMarket, evaluatedAt }, traderObservations] = await Promise.all([
     verdictEvidence,
