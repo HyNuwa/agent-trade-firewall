@@ -280,7 +280,7 @@ export async function runProviderPromptInjectionDemo(options: DemoEvidenceOption
   await waitForKeylessBuild();
   const healthyDecision = await withDemoClient(healthyEvidence, (client) => callEvaluateDecision(client, healthy, timeout));
   const unindexed = demoScenario("unindexed");
-  const capturingContrast = options.mode === "public" && options.recordDirectory;
+  const capturingContrast = (options.mode === "public" || options.mode === "live") && options.recordDirectory;
   if (capturingContrast) {
     const evidence = openDemoEvidence("unindexed", options, pacePublicOnchain);
     await waitForKeylessBuild();
