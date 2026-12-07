@@ -1,8 +1,9 @@
 import { priceField, pricingLocator, type CoinGeckoPricingClient } from "./coingecko-pricing.ts";
 import { type CoinGeckoClient } from "./coingecko.ts";
-import { type EvidenceSnapshot, type TradeIntent } from "./evaluate.ts";
+import { type EvidenceSnapshot, type SimulationResult, type TradeIntent } from "./evaluate.ts";
 import { buildPath, routeField, type JupiterClient } from "./jupiter.ts";
 import { unavailable, type Retrieved } from "./provider-json.ts";
+import { simulationOperation, type SolanaRpcClient } from "./solana-rpc.ts";
 
 export type MarketClients = { jupiter: JupiterClient; pricing: CoinGeckoPricingClient };
 
@@ -44,20 +45,45 @@ function unavailableReason(result: Retrieved<unknown> | undefined, missing: stri
   return result?.status === "unavailable" ? result.reason : missing;
 }
 
+export function simulationEvidence(
+  intent: TradeIntent, candidate: EvidenceSnapshot["candidate"], observation: Retrieved<SimulationResult>,
+): NonNullable<EvidenceSnapshot["simulation"]> {
+  const { retrievedAt, ...result } = observation;
+  return {
+    subject: {
+      ...candidate.subject, inputMint: intent.inputMint, outputMint: intent.outputMint, inputAmountAtomic: intent.amount.value,
+    },
+    source: { provider: "Solana RPC", locator: simulationOperation, field: "result.context.slot, result.value" },
+    provenance: candidate.provenance, timestamp: { meaning: "retrieved-at", value: retrievedAt },
+    ...result,
+  };
+}
+
 export async function gatherMarket(
   intent: TradeIntent, { jupiter, pricing }: MarketClients, poolClient?: Pick<CoinGeckoClient, "getRoutePools">,
+  simulation?: { rpc?: SolanaRpcClient; mode: "live" | "recorded" },
 ) {
   const { network, inputMint, outputMint, amount: { value: inputAmountAtomic } } = intent;
   const mints = [...new Set([inputMint, outputMint])];
   const [build, prices, decimals] = await Promise.all([
-    jupiter.build(intent).then(async (result) => ({
-      ...result,
-      pools: poolClient && result.route.status === "observed"
-        ? await poolClient.getRoutePools(outputMint, result.route.value) : undefined,
-    })),
+    jupiter.build(intent).then(async (result) => {
+      const { instructions, route } = result;
+      const [pools, simulated] = await Promise.all([
+        poolClient && route.status === "observed" ? poolClient.getRoutePools(outputMint, route.value) : undefined,
+        simulation && (simulation.mode === "recorded"
+          ? { ...unavailable("Solana RPC simulation is not available in recorded mode."), retrievedAt: instructions.retrievedAt }
+          : !simulation.rpc
+            ? { ...unavailable("Solana RPC simulation is not configured."), retrievedAt: instructions.retrievedAt }
+            : instructions.status === "unavailable" ? instructions
+              : !instructions.value.transaction
+                ? { ...unavailable("Unsigned Jupiter transaction material is missing."), retrievedAt: instructions.retrievedAt }
+                : simulation.rpc.simulate(instructions.value.transaction)),
+      ]);
+      return { ...result, pools, simulated };
+    }),
     pricing.getPrices(mints), pricing.getDecimals(mints),
   ]);
-  const { quote: builtQuote, instructions, route, pools } = build;
+  const { quote: builtQuote, instructions, route, pools, simulated } = build;
   const input = prices.get(inputMint);
   const output = prices.get(outputMint);
   const inputDecimals = decimals.get(inputMint);
@@ -109,6 +135,7 @@ export async function gatherMarket(
     const referenceAt = output?.retrievedAt ?? fallbackCandidate.timestamp.value;
     return {
       candidate,
+      ...(simulated ? { simulation: simulationEvidence(intent, candidate, simulated) } : {}),
       ...(poolClient ? {
         route: {
           subject: { ...pair, candidateRef: candidate.subject.candidateRef },

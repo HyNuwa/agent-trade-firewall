@@ -8,10 +8,26 @@ export const routeField = "routePlan[].swapInfo.ammKey";
 const orderPath = "/swap/v2/order";
 export const jupiterBaseUrl = "https://api.jup.ag";
 
+export type JupiterInstruction = {
+  programId: string;
+  data: string;
+  accounts: readonly { pubkey: string; isWritable: boolean; isSigner: boolean }[];
+};
+
+export type JupiterTransaction = {
+  taker: string;
+  instructions: readonly JupiterInstruction[];
+  lookupTables: unknown;
+  blockhashMetadata: unknown;
+  version: unknown;
+  minOutputAtomic: unknown;
+  quotedOutputAtomic: unknown;
+};
+
 export type JupiterClient = {
   build(intent: TradeIntent): Promise<{
     quote: Retrieved<string>;
-    instructions: Retrieved<{ candidateRef: string; programIds: readonly string[] }>;
+    instructions: Retrieved<{ candidateRef: string; programIds: readonly string[]; transaction?: JupiterTransaction }>;
     route: Retrieved<readonly string[]>;
   }>;
 };
@@ -19,7 +35,7 @@ export type JupiterClient = {
 const arrayGroups = ["computeBudgetInstructions", "setupInstructions", "otherInstructions"] as const;
 const singleGroups = ["swapInstruction", "cleanupInstruction", "tipInstruction"] as const;
 
-function isInstruction(value: unknown, key?: string): value is { programId: string } {
+function isInstruction(value: unknown, key?: string): value is JupiterInstruction {
   const instruction = object(value);
   return isSolanaAddress(instruction?.programId) && (!key || !instruction.programId.includes(key)) &&
     typeof instruction.data === "string" && /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(instruction.data) &&
@@ -29,8 +45,8 @@ function isInstruction(value: unknown, key?: string): value is { programId: stri
     });
 }
 
-function readInstructions(payload: Record<string, unknown>, query: URLSearchParams, key?: string) {
-  const groups = new Map<string, { programId: string }[]>();
+function readInstructions(payload: Record<string, unknown>, query: URLSearchParams, taker: string, key?: string) {
+  const groups = new Map<string, JupiterInstruction[]>();
   for (const group of arrayGroups) {
     const instructions = payload[group];
     if (!Array.isArray(instructions) || !instructions.every((value) => isInstruction(value, key))) {
@@ -52,7 +68,15 @@ function readInstructions(payload: Record<string, unknown>, query: URLSearchPara
   ])).digest("hex");
   return {
     status: "observed" as const,
-    value: { candidateRef, programIds: [...new Set(instructions.map(({ programId }) => programId))] },
+    value: {
+      candidateRef,
+      programIds: [...new Set(instructions.map(({ programId }) => programId))],
+      transaction: {
+        taker, instructions, lookupTables: payload.addressesByLookupTableAddress,
+        blockhashMetadata: payload.blockhashWithMetadata, version: payload.transactionVersion,
+        minOutputAtomic: payload.otherAmountThreshold, quotedOutputAtomic: payload.outAmount,
+      },
+    },
   };
 }
 
@@ -99,7 +123,7 @@ export function createJupiterClient({
         const mismatch = { ...unavailable("Jupiter Build did not match the requested Mints, input amount, and swap mode."), retrievedAt };
         return { quote: mismatch, instructions: mismatch, route: mismatch };
       }
-      const instructions = { ...readInstructions(payload, query, key), retrievedAt };
+      const instructions = { ...readInstructions(payload, query, takerPublicKey, key), retrievedAt };
       const route = instructions.status === "observed" ? { ...readRoute(payload.routePlan, key), retrievedAt } : instructions;
       if (!Object.hasOwn(payload, "outAmount")) {
         query.delete("taker");

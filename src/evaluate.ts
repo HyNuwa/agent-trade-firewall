@@ -10,6 +10,7 @@ import {
   type PriceRule,
   type ProgramsRule,
   type SecurityRule,
+  type SimulationRule,
   type SizeRule,
   type TokenMetricRule,
   type TradeCapRule,
@@ -115,6 +116,27 @@ type ProgramEvidence = {
   | { status: "unavailable"; reason: string }
 );
 
+export type SimulationResult = { slot: number; taker: string } & (
+  | { outcome: "failed" }
+  | {
+    outcome: "succeeded";
+    minOutputAtomic: string;
+    feeLamports: string;
+    nativeDeltaLamports: string;
+    tokenDeltas: readonly { mint: string; deltaAtomic: string }[];
+  }
+);
+
+type SimulationEvidence = {
+  subject: PriceSubject & { candidateRef: string };
+  source: { provider: "Solana RPC"; locator: "simulateTransaction"; field: string };
+  timestamp: EvidenceTimestamp<never>;
+  provenance: EvidenceProvenance;
+} & (
+  | { status: "observed"; value: SimulationResult }
+  | { status: "unavailable"; reason: string }
+);
+
 type TokenSubject = { network: "solana"; tokenAddress: string };
 type Observation<Value, Details = unknown> = {
   provenance: EvidenceProvenance;
@@ -184,6 +206,7 @@ export type EvidenceSnapshot = {
   poolReserves?: readonly PoolReserveEvidence[];
   orderValue?: OrderValueEvidence | null;
   programs?: ProgramEvidence | null;
+  simulation?: SimulationEvidence | null;
   tokenCreation?: TokenCreationEvidence | null;
   poolCreations?: readonly PoolCreationEvidence[] | null;
   tokenSecurity?: { readonly [Field in SecurityField]?: TokenSecurityEvidence<Field> | null };
@@ -222,7 +245,7 @@ type SizeResult = {
   observations: readonly (RouteEvidence | PoolReserveEvidence | OrderValueEvidence)[];
 } & RuleOutcome;
 
-type CandidateRuleResult<Id extends "R-TRADE-CAP" | "R-PROGRAMS", Evidence> = {
+type CandidateRuleResult<Id extends "R-TRADE-CAP" | "R-PROGRAMS" | "R-SIMULATION", Evidence> = {
   ruleId: Id;
   explanation: string;
   observations: readonly (CandidateEvidence | Evidence)[];
@@ -819,6 +842,67 @@ function tokenMetricResult(snapshot: EvidenceSnapshot, intent: TradeIntent, rule
     observations);
 }
 
+const nativeMint = "So11111111111111111111111111111111111111112";
+
+function simulationResult(
+  { candidate, simulation, evaluatedAt }: EvidenceSnapshot, intent: TradeIntent, rule: SimulationRule,
+): CandidateRuleResult<"R-SIMULATION", SimulationEvidence> {
+  const base = { ruleId: rule.id, observations: simulation ? [candidate, simulation] : [candidate] };
+  const unknown = (reason: string): CandidateRuleResult<"R-SIMULATION", SimulationEvidence> => ({
+    ...base, status: "unknown", missingEvidence: reason, explanation: `Cannot verify simulation: ${reason}`,
+  });
+  const fail = (explanation: string): CandidateRuleResult<"R-SIMULATION", SimulationEvidence> => ({
+    ...base, status: "fail", severity: "hard", explanation,
+  });
+  if (!simulation) return unknown("No simulation Evidence was supplied.");
+  const { subject, source, timestamp } = simulation;
+  if (subject?.network !== intent.network || subject.candidateRef !== candidate.subject.candidateRef ||
+    candidate.value !== intent.outputMint || subject.inputMint !== intent.inputMint ||
+    subject.outputMint !== intent.outputMint || subject.inputAmountAtomic !== intent.amount.value) {
+    return unknown("Simulation Evidence does not match the Swap Candidate and Trade Intent.");
+  }
+  if (simulation.provenance !== candidate.provenance || source?.provider !== "Solana RPC" ||
+    source.locator !== "simulateTransaction" || timestamp?.meaning !== "retrieved-at" ||
+    !isFresh(timestamp.value, parseTimestamp(evaluatedAt), rule.maxEvidenceAgeMs)) {
+    return unknown("Simulation Evidence is not from the expected source or is stale.");
+  }
+  if (simulation.status === "unavailable") return unknown(simulation.reason);
+  const result = simulation.value;
+  if (simulation.provenance !== "live" || !fromJupiterBuild(candidate.source) ||
+    !isSolanaProgramId(result?.taker) || !Number.isSafeInteger(result.slot) || result.slot < 0) {
+    return unknown("Simulation Evidence lacks live Jupiter Candidate or RPC context.");
+  }
+  if (result.outcome === "failed") return fail("Solana RPC reported that the unsigned Swap Candidate failed simulation.");
+  const signedAtomic = (value: unknown): value is string =>
+    typeof value === "string" && /^(0|-?[1-9]\d*)$/.test(value);
+  if (result.outcome !== "succeeded" || !signedAtomic(result.nativeDeltaLamports) ||
+    !signedAtomic(result.feeLamports) || BigInt(result.feeLamports) < 0n ||
+    !signedAtomic(result.minOutputAtomic) || BigInt(result.minOutputAtomic) <= 0n ||
+    !Array.isArray(result.tokenDeltas) || intent.inputMint === intent.outputMint) {
+    return unknown("Simulation balance effects are incomplete or not comparable.");
+  }
+  const deltas = new Map<string, bigint>();
+  for (const entry of result.tokenDeltas) {
+    if (!isSolanaProgramId(entry?.mint) || !signedAtomic(entry.deltaAtomic) || deltas.has(entry.mint)) {
+      return unknown("Simulation token balance effects are malformed.");
+    }
+    deltas.set(entry.mint, BigInt(entry.deltaAtomic));
+  }
+  const nativeSwapDelta = BigInt(result.nativeDeltaLamports) + BigInt(result.feeLamports);
+  const deltaFor = (mint: string) => mint === nativeMint ? nativeSwapDelta : deltas.get(mint);
+  const input = deltaFor(intent.inputMint);
+  const output = deltaFor(intent.outputMint);
+  if ((input !== undefined && input !== -BigInt(intent.amount.value)) ||
+    (output !== undefined && output < BigInt(result.minOutputAtomic)) ||
+    (intent.inputMint !== nativeMint && intent.outputMint !== nativeMint && nativeSwapDelta !== 0n) ||
+    [...deltas].some(([mint, delta]) => mint !== nativeMint && mint !== intent.inputMint &&
+      mint !== intent.outputMint && delta !== 0n)) {
+    return fail("Simulated balance effects are inconsistent with the ExactIn Trade Intent and Jupiter minimum output.");
+  }
+  if (input === undefined || output === undefined) return unknown("Simulation did not report balance effects for both swap Mints.");
+  return { ...base, status: "pass", explanation: "The unsigned Swap Candidate simulated with the expected balance effects." };
+}
+
 function additionalRuleResult(snapshot: EvidenceSnapshot, intent: TradeIntent, rule: AdditionalRule) {
   const unavailable = snapshot.unavailableRuleEvidence?.[rule.id];
   if (unavailable) {
@@ -833,6 +917,7 @@ function additionalRuleResult(snapshot: EvidenceSnapshot, intent: TradeIntent, r
     case "R-SIZE": return sizeResult(snapshot, intent, rule);
     case "R-TRADE-CAP": return tradeCapResult(snapshot, intent, rule);
     case "R-PROGRAMS": return programsResult(snapshot, rule);
+    case "R-SIMULATION": return simulationResult(snapshot, intent, rule);
     case "R-AGE": return ageResult(snapshot, intent, rule);
     case "R-MINT-AUTHORITY":
     case "R-FREEZE-AUTHORITY":

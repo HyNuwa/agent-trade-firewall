@@ -2,7 +2,7 @@
 
 Agent Trade Firewall is a planned pre-signing policy gate for AI agents that propose Solana swaps. The agent proposes a trade; deterministic rules evaluate the quote, token, route, and transaction against an operator-approved policy. The decision explains whether the candidate may proceed, must stop, or needs human review.
 
-> **Current status: recorded provider demo and opt-in live checks.** The prompt-injection demo replays real CoinGecko and Jupiter responses without a network connection or API keys. The [live MCP path](#run-the-live-mcp-check) gathers Evidence for a proposed Solana swap. Neither path connects a signer, broadcasts a transaction, calls Solana RPC, or writes a Squads proposal.
+> **Current status: recorded provider demo and opt-in live checks.** The prompt-injection demo replays real CoinGecko and Jupiter responses without a network connection or API keys. The [live MCP path](#run-the-live-mcp-check) gathers Evidence for a proposed Solana swap, including [optional Solana RPC simulation](#simulate-the-unsigned-swap-candidate). Neither path connects a signer, broadcasts a transaction, or writes a Squads proposal.
 
 ## Quickstart (recorded demo)
 
@@ -53,14 +53,14 @@ To reproduce the keyless capture method, set the same public taker variable and 
 
 ## How Solana is used
 
-The demo compares actual Solana Mint addresses and uses Jupiter Swap V2 Build to obtain a Quote and unsigned Solana instructions for the public taker. With `R-PROGRAMS` enabled, live MCP compares top-level program IDs from those instructions against an Approved Policy's allowlist. Neither flow performs Solana RPC simulation, checks runtime inner instructions, signs, broadcasts, or sends a multisig proposal.
+The demo compares actual Solana Mint addresses and uses Jupiter Swap V2 Build to obtain a Quote and unsigned Solana instructions for the public taker. With `R-PROGRAMS` enabled, live MCP compares top-level program IDs from those instructions against an Approved Policy's allowlist. With `R-SIMULATION` enabled and RPC configured, live MCP simulates the unsigned Swap Candidate and evaluates reported balance effects. Neither flow checks runtime inner instructions, signs, broadcasts, or sends a multisig proposal.
 
 ## Implemented vs. not live yet
 
 | Area | Implemented in this checkout | Not live / not implemented yet |
 | --- | --- | --- |
-| Policy engine | 13 deterministic rules (`R-IDENTITY`, `R-PRICE`, `R-LIQUIDITY`, `R-SIZE`, `R-AGE`, `R-MINT-AUTHORITY`, `R-FREEZE-AUTHORITY`, `R-HONEYPOT`, `R-TRUST`, `R-HOLDERS`, `R-DEVELOPER`, `R-TRADE-CAP`, `R-PROGRAMS`) and explicit revision approval (`src/policy.ts`, `src/evaluate.ts`) | `R-TRADERS`, `R-DAILY-CAP`, `R-SIMULATION`, `D-ALTERNATIVE`, live LLM policy compiler, persistent policy store, operator auth |
-| Market & chain data | Recorded provider demo and separate synthetic fixtures; opt-in live CoinGecko identity, pricing, token security and holder metrics, routed pool reserves and creation times, and informational top-trader data; Jupiter unsigned candidate, Quote and top-level program IDs | Solana RPC, simulation, runtime inner-instruction checks |
+| Policy engine | 14 deterministic rules (`R-IDENTITY`, `R-PRICE`, `R-LIQUIDITY`, `R-SIZE`, `R-AGE`, `R-MINT-AUTHORITY`, `R-FREEZE-AUTHORITY`, `R-HONEYPOT`, `R-TRUST`, `R-HOLDERS`, `R-DEVELOPER`, `R-TRADE-CAP`, `R-PROGRAMS`, `R-SIMULATION`) and explicit revision approval (`src/policy.ts`, `src/evaluate.ts`) | `R-TRADERS`, `R-DAILY-CAP`, `D-ALTERNATIVE`, live LLM policy compiler, persistent policy store, operator auth |
+| Market & chain data | Recorded provider demo and separate synthetic fixtures; opt-in live CoinGecko identity, pricing, token security and holder metrics, routed pool reserves and creation times, and informational top-trader data; Jupiter unsigned candidate, Quote and top-level program IDs; opt-in Solana RPC simulation | Runtime inner-instruction checks |
 | Developer surfaces | Stdio MCP `evaluate` tool (`npm run mcp:server`, `npm run mcp:demo`) and Solana Agent Kit `firewall_trade` plugin (`npm run agent-kit:demo`) sharing one evaluator | Production transport hardening, persistent decision audit log (`D-AUDIT`) |
 | Signing & escalation | `block` and `escalate` refuse progression; `allow` returns a structured decision only; replay wallet/RPC stubs throw if touched | Real wallet signing, swap broadcasting, Squads multisig proposal drafting (`D-REVIEW`) |
 
@@ -179,6 +179,20 @@ node src/mcp-server.ts --replay path/to/evaluation.json --policy path/to/reviewe
 ```
 
 Call `evaluate` with the same Trade Intent and Approved Policy in both runs. Each completed live evaluation replaces the file at the supplied path. Replay needs no API keys, never contacts the providers, and uses the original evaluation and retrieval times for `recorded` Evidence. If the recording includes a Jupiter Build request, replay uses the public taker from that request instead of reading `JUPITER_TAKER_PUBLIC_KEY`. Any request missing from the recording yields unavailable Evidence. Commit provider recordings only under `fixtures/recordings/`, where the test suite scans them for credential-like content. Review the provider's redistribution terms before committing responses.
+
+### Simulate the unsigned Swap Candidate
+
+Have a human fund a mainnet demo wallet with the input assets and enough SOL for fees and any token account rent. Set `JUPITER_TAKER_PUBLIC_KEY` to its **public address only** and add the following rule after the mandatory `R-IDENTITY` rule in your policy:
+
+```json
+{ "id": "R-SIMULATION", "required": true, "onFailure": "block", "maxEvidenceAgeMs": 60000 }
+```
+
+Start live MCP with `SOLANA_RPC_SIMULATION=1 node src/mcp-server.ts --live --policy path/to/reviewed-policy.json`. It uses Solana's public mainnet RPC by default; `SOLANA_RPC_URL` may override it with a credential-free HTTPS origin on the same cluster. No keypair, signature verification, or submission is used. The RPC must report transaction fee, pre/post lamports and token balances, and resolved lookup table addresses. RPC request failures or incomplete Evidence yield `unknown`; a reported transaction failure or unexpected balance effects hard-block.
+
+If Jupiter Build supplied no explicit compute-unit limit, compute exhaustion or a VM failure with no conclusive cause (for example, truncated logs) is unknown. The firewall does not insert a limit because doing so would change the transaction and its fee.
+
+The check compares the taker's net effects to the exact input and Jupiter's minimum output. The SOL delta includes lamports in the taker's reported token accounts (so rent for the taker's own newly created account is not an extra spend) and is compared net of the reported transaction fee. Other reported token Mints must not change. This does not check effects beyond the taker and its reported token accounts, and successful simulation does not guarantee execution. RPC simulation is not captured by the GET-only provider recorder; replay never calls RPC and reports this rule as unknown.
 
 ## Run the offline Solana Agent Kit plugin
 

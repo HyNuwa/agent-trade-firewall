@@ -1,14 +1,17 @@
 import { createHash } from "node:crypto";
 import { type CoinGeckoClient } from "./coingecko.ts";
 import { type EvidenceSnapshot, type TradeIntent } from "./evaluate.ts";
-import { gatherMarket, type MarketClients } from "./live-market.ts";
+import { gatherMarket, simulationEvidence, type MarketClients } from "./live-market.ts";
 import { isSolanaProgramId as isSolanaAddress, requireApprovedPolicy, type ApprovedPolicy } from "./policy.ts";
+import { unavailable } from "./provider-json.ts";
+import { type SolanaRpcClient } from "./solana-rpc.ts";
 
 export type EvidenceClients = {
   coinGecko: CoinGeckoClient;
   clock: () => Date;
   mode?: "live" | "recorded";
   market?: MarketClients;
+  rpc?: SolanaRpcClient;
 };
 
 const tokenInfoRuleIds = new Set([
@@ -19,7 +22,7 @@ const marketRuleIds = new Set(["R-PRICE", "R-PROGRAMS", "R-TRADE-CAP", "R-LIQUID
 export async function gatherEvidence(
   intent: TradeIntent,
   policy: ApprovedPolicy,
-  { coinGecko, clock, market, mode = "live" }: EvidenceClients,
+  { coinGecko, clock, market, rpc, mode = "live" }: EvidenceClients,
 ): Promise<EvidenceSnapshot> {
   const approved = requireApprovedPolicy(policy);
   if (approved.scope.network !== intent.network || approved.scope.walletRef !== intent.walletRef) {
@@ -37,10 +40,11 @@ export async function gatherEvidence(
   }
   const needsPools = approved.rules.some((rule) => rule.id === "R-LIQUIDITY" || rule.id === "R-SIZE" ||
     (rule.id === "R-AGE" && rule.subject === "pool"));
+  const needsSimulation = approved.rules.some(({ id }) => id === "R-SIMULATION");
   const verdictEvidence = Promise.all([
     coinGeckoId ? coinGecko.getCanonicalMint(coinGeckoId) : undefined,
     approved.rules.some(({ id }) => tokenInfoRuleIds.has(id)) ? coinGecko.getTokenInfo(intent.outputMint) : undefined,
-    market ? gatherMarket(intent, market, needsPools ? coinGecko : undefined) : undefined,
+    market ? gatherMarket(intent, market, needsPools ? coinGecko : undefined, needsSimulation ? { mode, rpc } : undefined) : undefined,
   ]).then(([identity, tokenInfo, completeMarket]) => ({ identity, tokenInfo, completeMarket, evaluatedAt: clock().toISOString() }));
   const [{ identity, tokenInfo, completeMarket, evaluatedAt }, traderObservations] = await Promise.all([
     verdictEvidence,
@@ -60,6 +64,9 @@ export async function gatherEvidence(
   return {
     evaluatedAt,
     ...(completeMarket?.(candidate) ?? { candidate }),
+    ...(needsSimulation && !completeMarket ? { simulation: simulationEvidence(intent, candidate, {
+      ...unavailable("No unsigned Jupiter Swap Candidate is available for simulation."), retrievedAt: evaluatedAt,
+    }) } : {}),
     identity: identity ?? {
       subject: { network: intent.network },
       source: { provider: "CoinGecko", locator: "/coins/{id}", field: "platforms.solana" },
@@ -70,7 +77,7 @@ export async function gatherEvidence(
     },
     ...tokenInfo,
     unavailableRuleEvidence: Object.fromEntries(
-      approved.rules.slice(1).filter(({ id }) => !tokenInfoRuleIds.has(id) &&
+      approved.rules.slice(1).filter(({ id }) => id !== "R-SIMULATION" && !tokenInfoRuleIds.has(id) &&
         (!completeMarket || !marketRuleIds.has(id)),
       ).map(({ id }) => [id, "not gathered yet"]),
     ),
