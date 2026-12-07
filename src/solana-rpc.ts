@@ -1,4 +1,4 @@
-import { AddressLookupTableAccount, PublicKey, TransactionInstruction, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
+import { AddressLookupTableAccount, ComputeBudgetProgram, PublicKey, TransactionInstruction, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 import { type SimulationResult } from "./evaluate.ts";
 import { type JupiterTransaction } from "./jupiter.ts";
 import { isSolanaProgramId as isSolanaAddress } from "./policy.ts";
@@ -145,6 +145,23 @@ function failedTransaction(err: unknown) {
     nonnegativeInteger(object(structured.ProgramExecutionTemporarilyRestricted)?.account_index);
 }
 
+function hasComputeUnitLimit(candidate: JupiterTransaction) {
+  return candidate.instructions.some(({ programId, data }) => {
+    if (programId !== ComputeBudgetProgram.programId.toBase58()) return false;
+    const bytes = Buffer.from(data, "base64");
+    return bytes.length === 5 && bytes[0] === 2;
+  });
+}
+
+function exhaustedComputeBudget({ err, logs }: Record<string, unknown>) {
+  const instructionError = object(err)?.InstructionError;
+  if (!Array.isArray(instructionError)) return false;
+  return instructionError[1] === "ComputationalBudgetExceeded" ||
+    (instructionError[1] === "ProgramFailedToComplete" && Array.isArray(logs) &&
+      logs.some((line) => typeof line === "string" &&
+        /^Program [1-9A-HJ-NP-Za-km-z]{32,44} failed: exceeded CUs meter at BPF instruction$/.test(line)));
+}
+
 function readResult(json: unknown, built: BuiltTransaction, candidate: JupiterTransaction) {
   const envelope = object(json);
   if (envelope?.jsonrpc !== "2.0" || envelope.id !== 1) return unavailable("Solana RPC returned a malformed response.");
@@ -154,7 +171,12 @@ function readResult(json: unknown, built: BuiltTransaction, candidate: JupiterTr
   const value = object(result?.value);
   if (!value || !nonnegativeInteger(slot)) return unavailable("Solana RPC returned incomplete simulation context.");
   const taker = candidate.taker;
-  if (failedTransaction(value.err)) return { status: "observed" as const, value: { outcome: "failed" as const, slot, taker } };
+  if (failedTransaction(value.err)) {
+    if (exhaustedComputeBudget(value) && !hasComputeUnitLimit(candidate)) {
+      return unavailable("Simulation exhausted the default compute budget; Jupiter Build did not supply a compute-unit limit.");
+    }
+    return { status: "observed" as const, value: { outcome: "failed" as const, slot, taker } };
+  }
   if (value.err !== null) return unavailable("Solana RPC did not report a recognized simulation outcome.");
   const addresses = object(value.loadedAddresses);
   if (!matchesAddresses(addresses?.writable, built.writable) || !matchesAddresses(addresses?.readonly, built.readonly)) {

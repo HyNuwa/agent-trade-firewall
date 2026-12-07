@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { PublicKey, VersionedTransaction } from "@solana/web3.js";
+import { ComputeBudgetProgram, PublicKey, VersionedTransaction } from "@solana/web3.js";
 import { createCoinGeckoClient } from "../src/coingecko.ts";
 import { createCoinGeckoPricingClient } from "../src/coingecko-pricing.ts";
 import { createOfflineEvaluator, type TradeIntent } from "../src/evaluate.ts";
@@ -232,16 +232,20 @@ const simulationPolicy = () => approved(programIds, 2_000_000, [{ id: "R-SIMULAT
 
 function simulationRun(
   respond: (value: Record<string, unknown>) => Response | Promise<Response>,
-  { withRpc = true, withBlockhash = true, mode = "live", policy = simulationPolicy() }: {
-    withRpc?: boolean; withBlockhash?: boolean; mode?: "live" | "recorded"; policy?: ReturnType<typeof approved>;
+  { withRpc = true, withBlockhash = true, withComputeLimit = false, mode = "live", policy = simulationPolicy() }: {
+    withRpc?: boolean; withBlockhash?: boolean; withComputeLimit?: boolean;
+    mode?: "live" | "recorded"; policy?: ReturnType<typeof approved>;
   } = {},
 ) {
   const requests: { url: string; init?: RequestInit }[] = [];
   const fetch: typeof globalThis.fetch = async (url) => {
     if (String(url).includes(buildPath)) {
       const payload = build();
+      const compute = withComputeLimit ? ComputeBudgetProgram.setComputeUnitLimit({ units: 400_000 })
+        : ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 1 });
       return Response.json({
         ...payload,
+        computeBudgetInstructions: [{ ...payload.computeBudgetInstructions[0], data: compute.data.toString("base64") }],
         swapInstruction: { ...payload.swapInstruction, accounts: [
           { pubkey: rpcPayer, isSigner: true, isWritable: true },
           { pubkey: pool, isSigner: false, isWritable: true },
@@ -329,6 +333,33 @@ test("R-SIMULATION: a reported transaction failure or prohibited balance effect 
     assert.equal(status["R-SIMULATION"], "fail");
     assert.equal(decision.verdict, "block");
   }
+});
+
+test("R-SIMULATION: compute exhaustion without a Build-supplied limit is unknown", async () => {
+  const respond = (value: Record<string, unknown>) =>
+    rpcResponse({ ...value, err: { InstructionError: [2, "ComputationalBudgetExceeded"] } });
+  const vmFailure = (log: string) => (value: Record<string, unknown>) =>
+    rpcResponse({ ...value, err: { InstructionError: [2, "ProgramFailedToComplete"] }, logs: [log] });
+  const meterExhausted = `Program ${programIds[2]} failed: exceeded CUs meter at BPF instruction`;
+  for (const response of [respond, vmFailure(meterExhausted)]) {
+    const { snapshot, status, decision } = await simulationRun(response).result;
+    assert.equal(snapshot.simulation?.status, "unavailable");
+    assert.match(snapshot.simulation.reason, /compute.*limit/i);
+    assert.equal(status["R-SIMULATION"], "unknown");
+    assert.equal(decision.verdict, "escalate");
+  }
+
+  const unrelatedFailure = await simulationRun(vmFailure(`Program log: ${meterExhausted}`)).result;
+  assert.equal(unrelatedFailure.decision.verdict, "block");
+
+  const explicit = simulationRun(respond, { withComputeLimit: true });
+  const result = await explicit.result;
+  assert.equal(result.status["R-SIMULATION"], "fail");
+  assert.equal(result.decision.verdict, "block");
+  const { params: [encoded] } = JSON.parse(String(explicit.requests[0].init?.body));
+  const tx = VersionedTransaction.deserialize(Buffer.from(encoded, "base64"));
+  assert.deepEqual([...tx.message.compiledInstructions[0].data],
+    [...ComputeBudgetProgram.setComputeUnitLimit({ units: 400_000 }).data]);
 });
 
 test("R-SIMULATION: failed RPC requests and incomplete or unknown responses escalate", async () => {

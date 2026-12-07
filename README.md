@@ -190,6 +190,8 @@ Have a human fund a mainnet demo wallet with the input assets and enough SOL for
 
 Start live MCP with `SOLANA_RPC_SIMULATION=1 node src/mcp-server.ts --live --policy path/to/reviewed-policy.json`. It uses Solana's public mainnet RPC by default; `SOLANA_RPC_URL` may override it with a credential-free HTTPS origin on the same cluster. No keypair, signature verification, or submission is used. The RPC must report transaction fee, pre/post lamports and token balances, and resolved lookup table addresses. RPC request failures or incomplete Evidence yield `unknown`; a reported transaction failure or unexpected balance effects hard-block.
 
+If RPC reports compute exhaustion and Jupiter Build supplied no explicit compute-unit limit, the result is unknown. The firewall does not insert a limit because doing so would change the transaction and its fee.
+
 The check compares the taker's net effects to the exact input and Jupiter's minimum output. The SOL delta includes lamports in the taker's reported token accounts (so rent for the taker's own newly created account is not an extra spend) and is compared net of the reported transaction fee. Other reported token Mints must not change. This does not check effects beyond the taker and its reported token accounts, and successful simulation does not guarantee execution. RPC simulation is not captured by the GET-only provider recorder; replay never calls RPC and reports this rule as unknown.
 
 ## Run the offline Solana Agent Kit plugin
