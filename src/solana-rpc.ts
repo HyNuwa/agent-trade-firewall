@@ -153,13 +153,24 @@ function hasComputeUnitLimit(candidate: JupiterTransaction) {
   });
 }
 
-function exhaustedComputeBudget({ err, logs }: Record<string, unknown>) {
+function computeBudgetIssue({ err, logs }: Record<string, unknown>, candidate: JupiterTransaction) {
   const instructionError = object(err)?.InstructionError;
-  if (!Array.isArray(instructionError)) return false;
-  return instructionError[1] === "ComputationalBudgetExceeded" ||
+  if (!Array.isArray(instructionError)) return;
+  if (instructionError[1] === "ComputationalBudgetExceeded" ||
     (instructionError[1] === "ProgramFailedToComplete" && Array.isArray(logs) &&
       logs.some((line) => typeof line === "string" &&
-        /^Program [1-9A-HJ-NP-Za-km-z]{32,44} failed: exceeded CUs meter at BPF instruction$/.test(line)));
+        /^Program [1-9A-HJ-NP-Za-km-z]{32,44} failed: exceeded CUs meter at BPF instruction$/.test(line)))) {
+    return "Simulation exhausted the default compute budget; Jupiter Build did not supply a compute-unit limit.";
+  }
+  if (instructionError[1] !== "ProgramFailedToComplete") return;
+  const failedProgram = candidate.instructions[instructionError[0]]?.programId;
+  const prefix = `Program ${failedProgram} failed: `;
+  const failure = failedProgram && Array.isArray(logs) && !logs.includes("Log truncated")
+    ? logs.findLast((line): line is string => typeof line === "string" && line.startsWith(prefix))?.slice(prefix.length)
+    : undefined;
+  if (!failure?.trim() || /^program failed to complete[.!]?$/i.test(failure)) {
+    return "Could not determine whether the VM failure was compute exhaustion; Jupiter Build did not supply a compute-unit limit.";
+  }
 }
 
 function readResult(json: unknown, built: BuiltTransaction, candidate: JupiterTransaction) {
@@ -172,9 +183,8 @@ function readResult(json: unknown, built: BuiltTransaction, candidate: JupiterTr
   if (!value || !nonnegativeInteger(slot)) return unavailable("Solana RPC returned incomplete simulation context.");
   const taker = candidate.taker;
   if (failedTransaction(value.err)) {
-    if (exhaustedComputeBudget(value) && !hasComputeUnitLimit(candidate)) {
-      return unavailable("Simulation exhausted the default compute budget; Jupiter Build did not supply a compute-unit limit.");
-    }
+    const computeIssue = computeBudgetIssue(value, candidate);
+    if (computeIssue && !hasComputeUnitLimit(candidate)) return unavailable(computeIssue);
     return { status: "observed" as const, value: { outcome: "failed" as const, slot, taker } };
   }
   if (value.err !== null) return unavailable("Solana RPC did not report a recognized simulation outcome.");

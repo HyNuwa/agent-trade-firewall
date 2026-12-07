@@ -338,8 +338,8 @@ test("R-SIMULATION: a reported transaction failure or prohibited balance effect 
 test("R-SIMULATION: compute exhaustion without a Build-supplied limit is unknown", async () => {
   const respond = (value: Record<string, unknown>) =>
     rpcResponse({ ...value, err: { InstructionError: [2, "ComputationalBudgetExceeded"] } });
-  const vmFailure = (log: string) => (value: Record<string, unknown>) =>
-    rpcResponse({ ...value, err: { InstructionError: [2, "ProgramFailedToComplete"] }, logs: [log] });
+  const vmFailure = (...logs: string[]) => (value: Record<string, unknown>) =>
+    rpcResponse({ ...value, err: { InstructionError: [2, "ProgramFailedToComplete"] }, logs });
   const meterExhausted = `Program ${programIds[2]} failed: exceeded CUs meter at BPF instruction`;
   for (const response of [respond, vmFailure(meterExhausted)]) {
     const { snapshot, status, decision } = await simulationRun(response).result;
@@ -349,7 +349,10 @@ test("R-SIMULATION: compute exhaustion without a Build-supplied limit is unknown
     assert.equal(decision.verdict, "escalate");
   }
 
-  const unrelatedFailure = await simulationRun(vmFailure(`Program log: ${meterExhausted}`)).result;
+  const unrelatedFailure = await simulationRun(vmFailure(
+    `Program log: ${meterExhausted}`,
+    `Program ${programIds[2]} failed: divide by zero at BPF instruction`,
+  )).result;
   assert.equal(unrelatedFailure.decision.verdict, "block");
 
   const explicit = simulationRun(respond, { withComputeLimit: true });
@@ -360,6 +363,23 @@ test("R-SIMULATION: compute exhaustion without a Build-supplied limit is unknown
   const tx = VersionedTransaction.deserialize(Buffer.from(encoded, "base64"));
   assert.deepEqual([...tx.message.compiledInstructions[0].data],
     [...ComputeBudgetProgram.setComputeUnitLimit({ units: 400_000 }).data]);
+});
+
+test("R-SIMULATION: an ambiguous VM failure without a Build-supplied limit is unknown", async () => {
+  const runtimeFailure = `Program ${programIds[2]} failed:`;
+  for (const logs of [null, [], ["Log truncated"], [`${runtimeFailure} Program failed to complete`]]) {
+    const respond = (value: Record<string, unknown>) =>
+      rpcResponse({ ...value, err: { InstructionError: [2, "ProgramFailedToComplete"] }, logs });
+    const { snapshot, status, decision } = await simulationRun(respond).result;
+    assert.equal(snapshot.simulation?.status, "unavailable");
+    assert.match(snapshot.simulation.reason, /could not determine.*compute.*limit/i);
+    assert.equal(status["R-SIMULATION"], "unknown");
+    assert.equal(decision.verdict, "escalate");
+  }
+  const { decision } = await simulationRun((value) =>
+    rpcResponse({ ...value, err: { InstructionError: [2, "ProgramFailedToComplete"] }, logs: ["Log truncated"] }),
+  { withComputeLimit: true }).result;
+  assert.equal(decision.verdict, "block");
 });
 
 test("R-SIMULATION: failed RPC requests and incomplete or unknown responses escalate", async () => {
