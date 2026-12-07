@@ -5,7 +5,7 @@ import { createCoinGeckoPricingClient } from "../src/coingecko-pricing.ts";
 import { createOfflineEvaluator, type TradeIntent } from "../src/evaluate.ts";
 import { gatherEvidence } from "../src/gather-evidence.ts";
 import { createJupiterClient } from "../src/jupiter.ts";
-import { createOfflinePolicyLifecycle, type DraftPolicy } from "../src/policy.ts";
+import { createOfflinePolicyLifecycle, type AdditionalRule, type DraftPolicy } from "../src/policy.ts";
 
 const inputMint = "So11111111111111111111111111111111111111112";
 const outputMint = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
@@ -31,7 +31,7 @@ const buildPath = "/swap/v2/build";
 const orderPath = "/swap/v2/order";
 const common = { required: true, onFailure: "block", maxEvidenceAgeMs: 60_000 } as const;
 
-function approved(allowedProgramIds = programIds, maxSpendMicroUsd = 2_000_000) {
+function approved(allowedProgramIds = programIds, maxSpendMicroUsd = 2_000_000, extraRules: readonly AdditionalRule[] = []) {
   const draft = {
     schemaVersion: 1, revision: "test-live-market",
     scope: { mode: "synthetic", network: "solana", walletRef: intent.walletRef },
@@ -40,11 +40,140 @@ function approved(allowedProgramIds = programIds, maxSpendMicroUsd = 2_000_000) 
       { id: "R-PRICE", ...common, maxDeviationBps: 100 },
       { id: "R-TRADE-CAP", ...common, maxSpendMicroUsd },
       { id: "R-PROGRAMS", ...common, allowedProgramIds },
+      ...extraRules,
     ],
   } satisfies DraftPolicy;
   const lifecycle = createOfflinePolicyLifecycle();
   return lifecycle.approve(lifecycle.review(draft));
 }
+
+const poolPath = `/onchain/networks/solana/tokens/${outputMint}/pools`;
+const pool = "5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAWJ5egDHcoR";
+const otherPool = "9W959DqEETiGZocYWCQPaJ6sBmUzgfxXfqGeTEdp3aQP";
+const poolRuleIds = ["R-LIQUIDITY", "R-SIZE", "R-AGE"] as const;
+
+function poolPolicy(subject: "pool" | "token" = "pool") {
+  return approved(programIds, 2_000_000, [
+    { id: "R-LIQUIDITY", ...common, minReserveMicroUsd: 100_000_000 },
+    { id: "R-SIZE", ...common, maxOrderBpsOfReserve: 100 },
+    { id: "R-AGE", ...common, subject, minAgeMs: 60_000 },
+  ]);
+}
+
+function poolRow(address: string, reserve: unknown, createdAt: unknown = "2026-12-05T23:59:00Z") {
+  return { id: `solana_${address}`, type: "pool", attributes: {
+    address, reserve_in_usd: reserve, pool_created_at: createdAt,
+  } };
+}
+
+function poolFetch(route: unknown, poolResponse: () => Response = () => Response.json({ data: [
+  poolRow(otherPool, "9000000"), poolRow(pool, "200.0000009"),
+] })): typeof globalThis.fetch {
+  return async (url) => {
+    const { pathname } = new URL(String(url));
+    if (pathname === buildPath) return Response.json({ ...build(), routePlan: route });
+    if (pathname === "/api/v3" + poolPath) return poolResponse();
+    return fakeFetch(url);
+  };
+}
+
+const step = (ammKey: string) => ({ swapInfo: { ammKey } });
+
+test("R-LIQUIDITY / R-SIZE / R-AGE: a single routed pool uses only its output Mint pool Evidence", async () => {
+  const { snapshot, decision, status } = await run(poolFetch([step(pool)]), { policy: poolPolicy() });
+  const timestamp = { meaning: "retrieved-at", value: clock().toISOString() };
+  assert.deepEqual(snapshot.route, {
+    subject: { ...snapshot.candidate.subject, inputMint, outputMint, inputAmountAtomic: intent.amount.value },
+    source: { provider: "Jupiter", locator: buildPath, field: "routePlan[].swapInfo.ammKey" },
+    provenance: "live", timestamp, status: "observed", value: [pool], unit: "solana-pool-addresses",
+  });
+  const observation = {
+    subject: { network: "solana", tokenAddress: outputMint, poolAddress: pool },
+    provenance: "live", timestamp, status: "observed",
+  };
+  assert.deepEqual(snapshot.poolReserves, [{
+    ...observation, source: { provider: "CoinGecko", locator: poolPath, field: "reserve_in_usd" },
+    value: "200000000", unit: "micro-usd",
+  }]);
+  assert.deepEqual(snapshot.poolCreations, [{
+    ...observation, source: { provider: "CoinGecko", locator: poolPath, field: "pool_created_at" },
+    value: "2026-12-05T23:59:00.000Z",
+  }]);
+  for (const rule of poolRuleIds) assert.equal(status[rule], "pass");
+  assert.equal(decision.verdict, "allow");
+
+  const thin = await run(poolFetch([step(pool)], () => Response.json({ data: [
+    poolRow(otherPool, "9000000"), poolRow(pool, "99", "2026-12-05T23:59:30Z"),
+  ] })), { policy: poolPolicy() });
+  for (const rule of poolRuleIds) assert.equal(thin.status[rule], "fail");
+  assert.equal(thin.decision.verdict, "block");
+});
+
+test("R-LIQUIDITY / R-SIZE / R-AGE: multi-pool routes retain only matched route observations without a single-pool verdict", async () => {
+  const unrelated = programIds[0];
+  const { snapshot, status, decision } = await run(poolFetch([step(pool), step(otherPool)], () =>
+    Response.json({ data: [poolRow(unrelated, "9000000"), poolRow(otherPool, "400"), poolRow(pool, "200")] }),
+  ), { policy: poolPolicy() });
+  assert.equal(snapshot.route?.status, "observed");
+  assert.deepEqual(snapshot.route.value, [pool, otherPool]);
+  for (const entries of [snapshot.poolReserves, snapshot.poolCreations]) {
+    assert.deepEqual(entries?.map(({ subject, status }) => [subject.poolAddress, status]), [
+      [pool, "observed"], [otherPool, "observed"],
+    ]);
+  }
+  for (const rule of poolRuleIds) assert.equal(status[rule], "unknown");
+  assert.equal(decision.verdict, "escalate");
+});
+
+test("R-LIQUIDITY / R-SIZE / R-AGE: an unmatched route pool produces unavailable Evidence, never a substitute", async () => {
+  const { snapshot, status, decision } = await run(poolFetch([step(pool)], () =>
+    Response.json({ data: [poolRow(otherPool, "9000000")] }),
+  ), { policy: poolPolicy() });
+  for (const entries of [snapshot.poolReserves, snapshot.poolCreations]) {
+    assert.equal(entries?.length, 1);
+    const evidence = entries[0];
+    assert.equal(evidence.subject.poolAddress, pool);
+    assert.equal(evidence.status, "unavailable");
+    assert.match(evidence.reason, /not returned/);
+  }
+  for (const rule of poolRuleIds) assert.equal(status[rule], "unknown");
+  assert.equal(decision.verdict, "escalate");
+});
+
+test("R-AGE: the routed pool creation timestamp cannot establish token age", async () => {
+  const { snapshot, status, decision } = await run(poolFetch([step(pool)]), { policy: poolPolicy("token") });
+  assert.equal(snapshot.poolCreations?.[0].status, "observed");
+  assert.equal(snapshot.tokenCreation, undefined);
+  const rule = decision.ruleResults.find(({ ruleId }) => ruleId === "R-AGE");
+  assert.equal(rule?.status, "unknown");
+  assert.match(rule.missingEvidence, /pool creation does not establish token age/);
+  assert.deepEqual(rule.observations, []);
+  assert.equal(status["R-LIQUIDITY"], "pass");
+  assert.equal(decision.verdict, "escalate");
+});
+
+test("R-LIQUIDITY / R-SIZE / R-AGE: a malformed Jupiter route cannot partially match", async () => {
+  const { snapshot, status } = await run(poolFetch([step(pool), step("unknown")], () =>
+    assert.fail("an unusable route must not trigger a pools request"),
+  ), { policy: poolPolicy() });
+  assert.equal(snapshot.route?.status, "unavailable");
+  assert.match(snapshot.route.reason, /routePlan/);
+  for (const rule of poolRuleIds) assert.equal(status[rule], "unknown");
+});
+
+test("R-LIQUIDITY / R-SIZE / R-AGE: unknown fields and provider failures cannot satisfy pool rules", async () => {
+  for (const [response, reason] of [
+    [() => Response.json({ data: [poolRow(pool, null, "unknown")] }), /missing or invalid/],
+    [() => new Response(null, { status: 429 }), /rate limit/],
+  ] as const) {
+    const { snapshot, status } = await run(poolFetch([step(pool)], response), { policy: poolPolicy() });
+    for (const evidence of [snapshot.poolReserves?.[0], snapshot.poolCreations?.[0]]) {
+      assert.equal(evidence?.status, "unavailable");
+      assert.match(evidence.reason, reason);
+    }
+    for (const rule of poolRuleIds) assert.equal(status[rule], "unknown");
+  }
+});
 
 function build() {
   const [compute, setup, swap, cleanup, other, tip] = programIds.map((programId) => ({

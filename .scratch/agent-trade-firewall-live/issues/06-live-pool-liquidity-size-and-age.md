@@ -8,7 +8,7 @@ See [spec](../spec.md) → Evidence mapping.
 
 **Status:** ready-for-agent
 
-- [ ] Only pools that are actually in the route are used. An unrelated liquid pool is never substituted (parent spec `R-SIZE`).
-- [ ] A route pool that CoinGecko does not return is unavailable Evidence.
-- [ ] Pool creation time is not presented as token creation time (parent spec `R-AGE`).
-- [ ] Tests cover a single-pool route, a multi-pool route and an unmatched pool.
+- [x] Only pools that are actually in the route are used. An unrelated liquid pool is never substituted (parent spec `R-SIZE`).
+- [x] A route pool that CoinGecko does not return is unavailable Evidence.
+- [x] Pool creation time is not presented as token creation time (parent spec `R-AGE`).
+- [x] Tests cover a single-pool route, a multi-pool route and an unmatched pool.

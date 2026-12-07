@@ -1,6 +1,7 @@
 import { priceField, pricingLocator, type CoinGeckoPricingClient } from "./coingecko-pricing.ts";
+import { type CoinGeckoClient } from "./coingecko.ts";
 import { type EvidenceSnapshot, type TradeIntent } from "./evaluate.ts";
-import { buildPath, type JupiterClient } from "./jupiter.ts";
+import { buildPath, routeField, type JupiterClient } from "./jupiter.ts";
 import { unavailable, type Retrieved } from "./provider-json.ts";
 
 export type MarketClients = { jupiter: JupiterClient; pricing: CoinGeckoPricingClient };
@@ -43,12 +44,20 @@ function unavailableReason(result: Retrieved<unknown> | undefined, missing: stri
   return result?.status === "unavailable" ? result.reason : missing;
 }
 
-export async function gatherMarket(intent: TradeIntent, { jupiter, pricing }: MarketClients) {
+export async function gatherMarket(
+  intent: TradeIntent, { jupiter, pricing }: MarketClients, poolClient?: Pick<CoinGeckoClient, "getRoutePools">,
+) {
   const { network, inputMint, outputMint, amount: { value: inputAmountAtomic } } = intent;
   const mints = [...new Set([inputMint, outputMint])];
-  const [{ quote: builtQuote, instructions }, prices, decimals] = await Promise.all([
-    jupiter.build(intent), pricing.getPrices(mints), pricing.getDecimals(mints),
+  const [build, prices, decimals] = await Promise.all([
+    jupiter.build(intent).then(async (result) => ({
+      ...result,
+      pools: poolClient && result.route.status === "observed"
+        ? await poolClient.getRoutePools(outputMint, result.route.value) : undefined,
+    })),
+    pricing.getPrices(mints), pricing.getDecimals(mints),
   ]);
+  const { quote: builtQuote, instructions, route, pools } = build;
   const input = prices.get(inputMint);
   const output = prices.get(outputMint);
   const inputDecimals = decimals.get(inputMint);
@@ -100,6 +109,17 @@ export async function gatherMarket(intent: TradeIntent, { jupiter, pricing }: Ma
     const referenceAt = output?.retrievedAt ?? fallbackCandidate.timestamp.value;
     return {
       candidate,
+      ...(poolClient ? {
+        route: {
+          subject: { ...pair, candidateRef: candidate.subject.candidateRef },
+          source: { ...fromBuild, field: routeField },
+          provenance, timestamp: timestamp(route.retrievedAt),
+          ...(route.status === "observed"
+            ? { status: "observed", value: route.value, unit: "solana-pool-addresses" }
+            : unavailable(route.reason)),
+        },
+        ...pools,
+      } : {}),
       programs: {
         subject: candidate.subject, source: fromBuild, provenance, timestamp: timestamp(instructions.retrievedAt),
         ...(instructions.status === "observed"

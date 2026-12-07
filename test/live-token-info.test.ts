@@ -165,6 +165,7 @@ test("D-GATE: live token rules apply alongside passing market rules for a Jupite
       build: async () => ({
         quote: observed(listed.amount.value),
         instructions: observed({ candidateRef: "fixture-jupiter-candidate", programIds: [allowedProgram] }),
+        route: { status: "unavailable", reason: "Fixture Build omitted the route.", retrievedAt: time },
       }),
     },
     pricing: {
