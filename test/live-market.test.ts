@@ -26,6 +26,7 @@ const clock = () => new Date("2026-12-06T00:00:00.000Z");
 const coinEnv = { API_COINGECKO: "fixture-api-token" };
 const pricePath = "/api/v3/onchain/simple/networks/solana/token_price/";
 const decimalsPath = "/api/v3/onchain/networks/solana/tokens/multi/";
+const tradersPath = `/api/v3/onchain/networks/solana/tokens/${outputMint}/top_traders`;
 const buildPath = "/swap/v2/build";
 const orderPath = "/swap/v2/order";
 const common = { required: true, onFailure: "block", maxEvidenceAgeMs: 60_000 } as const;
@@ -60,6 +61,7 @@ function fakeFetch(url: URL | RequestInfo): Response {
   const { pathname } = new URL(String(url));
   if (pathname === buildPath) return Response.json(build());
   if (pathname === "/api/v3/coins/usd-coin") return Response.json({ platforms: { solana: outputMint } });
+  if (pathname === tradersPath) return new Response(null, { status: 404 });
   if (pathname === pricePath + [inputMint, outputMint].join(",")) {
     return Response.json({ data: { attributes: { token_prices: { [inputMint]: "200", [outputMint]: "1" } } } });
   }
@@ -74,13 +76,15 @@ function fakeFetch(url: URL | RequestInfo): Response {
 
 async function run(fetch: typeof globalThis.fetch, options: {
   env?: Record<string, string>; takerPublicKey?: string; policy?: ReturnType<typeof approved>;
+  clock?: () => Date;
 } = {}) {
   const policy = options.policy ?? approved();
+  const evidenceClock = options.clock ?? clock;
   const snapshot = await gatherEvidence(intent, policy, {
-    coinGecko: createCoinGeckoClient({ clock, env: coinEnv, fetch }), clock,
+    coinGecko: createCoinGeckoClient({ clock: evidenceClock, env: coinEnv, fetch }), clock: evidenceClock,
     market: {
-      jupiter: createJupiterClient({ clock, fetch, env: options.env ?? {}, takerPublicKey: options.takerPublicKey ?? taker }),
-      pricing: createCoinGeckoPricingClient({ clock, fetch, env: coinEnv }),
+      jupiter: createJupiterClient({ clock: evidenceClock, fetch, env: options.env ?? {}, takerPublicKey: options.takerPublicKey ?? taker }),
+      pricing: createCoinGeckoPricingClient({ clock: evidenceClock, fetch, env: coinEnv }),
     },
   });
   const decision = createOfflineEvaluator(snapshot)(intent, policy);
@@ -166,6 +170,24 @@ test("R-PRICE / R-TRADE-CAP: onchain price and Mint decimals give comparable mic
   assert.equal(snapshot.orderValue.source.field, `data.attributes.token_prices.${inputMint}`);
   const belowCap = await run(async (url) => fakeFetch(url), { policy: approved(programIds, 1_999_999) });
   assert.equal(belowCap.status["R-TRADE-CAP"], "fail");
+});
+
+test("R-TRADERS / R-PRICE: slow trader Evidence cannot expire the live market rule inputs", async () => {
+  const traders = Promise.withResolvers<Response>();
+  let now = clock();
+  const pending = run(
+    async (url) => new URL(String(url)).pathname === tradersPath ? traders.promise : fakeFetch(url),
+    { clock: () => now },
+  );
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  now = new Date(now.getTime() + common.maxEvidenceAgeMs + 1);
+  traders.resolve(new Response(null, { status: 404 }));
+  const { decision, status } = await pending;
+  assert.equal(decision.verdict, "allow");
+  assert.deepEqual(status, { "R-IDENTITY": "pass", "R-PRICE": "pass", "R-TRADE-CAP": "pass", "R-PROGRAMS": "pass" });
+  assert.equal(decision.evaluatedAt, clock().toISOString());
+  assert.equal(decision.traderObservations?.status, "unavailable");
+  assert.equal(decision.traderObservations.timestamp.value, now.toISOString());
 });
 
 test("R-PRICE: low-priced Quote outside tolerance blocks even if both prices round to one micro-USD", async () => {

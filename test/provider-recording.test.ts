@@ -27,6 +27,7 @@ const fakeKey = "fake-provider-credential";
 const retrievedAt = "2026-12-05T12:00:01.000Z";
 const evaluatedAt = "2026-12-05T12:00:02.000Z";
 const requestUrl = "https://pro-api.coingecko.com/api/v3/coins/bonk";
+const tradersPath = `/api/v3/onchain/networks/solana/tokens/${intent.outputMint}/top_traders`;
 const serverPath = fileURLToPath(new URL("../src/mcp-server.ts", import.meta.url));
 const noNetwork = 'globalThis.fetch = async () => { throw Error("unexpected network request"); };';
 
@@ -37,11 +38,13 @@ function recordingPath(t: TestContext) {
 }
 
 async function record(path: string, fetch: typeof globalThis.fetch) {
-  const times = [retrievedAt, evaluatedAt];
-  const clock = () => new Date(times.shift()!);
-  const recorder = createProviderRecorder({ fetch, clock });
+  const clock = () => new Date(retrievedAt);
+  const recorder = createProviderRecorder({
+    clock,
+    fetch: (url, init) => String(url) === requestUrl ? fetch(url, init) : Promise.resolve(new Response(null, { status: 404 })),
+  });
   const coinGecko = createCoinGeckoClient({ fetch: recorder.fetch, clock, env: { API_COINGECKO: fakeKey } });
-  const snapshot = await gatherEvidence(intent, policy, { coinGecko, clock });
+  const snapshot = await gatherEvidence(intent, policy, { coinGecko, clock: () => new Date(evaluatedAt) });
   recorder.save(path, snapshot.evaluatedAt);
   return snapshot;
 }
@@ -59,12 +62,16 @@ test("D-REPLAY / D-AUDIT: recording stores credential-free URL, status, body and
   const raw = readFileSync(path, "utf8");
   assert.ok(!raw.includes(fakeKey));
   assert.ok(!raw.includes("x-cg-pro-api-key"));
-  assert.deepEqual(JSON.parse(raw), {
+  const recording = JSON.parse(raw);
+  assert.deepEqual({ ...recording, responses: recording.responses.sort((a: { url: string }, b: { url: string }) => a.url.localeCompare(b.url)) }, {
     version: 1,
     evaluatedAt,
     responses: [{
       url: requestUrl, status: 429, body: JSON.stringify({ ...body, echoed: "[REDACTED]" }),
       retrievedAt,
+    }, {
+      url: `https://pro-api.coingecko.com${tradersPath}?sort=realized_pnl_usd_desc`,
+      status: 404, body: "", retrievedAt,
     }],
   });
   assert.deepEqual((await replay(path)).identity, { ...snapshot.identity, provenance: "recorded" });
@@ -80,6 +87,7 @@ test("D-REPLAY / R-IDENTITY: replay preserves the snapshot, freshness and verdic
     ...live,
     candidate: { ...live.candidate, provenance: "recorded" },
     identity: { ...live.identity, provenance: "recorded" },
+    traderObservations: { ...live.traderObservations, provenance: "recorded" },
   });
   const liveDecision = createOfflineEvaluator(live)(intent, policy);
   const recordedDecision = createOfflineEvaluator(recorded)(intent, policy);
@@ -126,6 +134,7 @@ test("D-REPLAY: the MCP CLI records one evaluation and replays it repeatedly wit
   writeFileSync(draftPath, JSON.stringify(policy));
   const provider = `globalThis.fetch = async (_url, init) => {
     if (new Headers(init?.headers).get("x-cg-pro-api-key") !== ${JSON.stringify(fakeKey)}) throw Error("unexpected request");
+    if (new URL(_url).pathname === ${JSON.stringify(tradersPath)}) return new Response(null, { status: 404 });
     return Response.json({ platforms: { solana: ${JSON.stringify(canonicalMint)} } });
   };`;
   const [live] = await evaluateMcpCli(["--live", "--policy", draftPath, "--record", path], provider, { API_COINGECKO: fakeKey });
@@ -139,7 +148,7 @@ test("D-REPLAY: the MCP CLI records one evaluation and replays it repeatedly wit
   assert.deepEqual(second, first);
 });
 
-test("D-REPLAY: the MCP CLI replays Jupiter Build, price and decimals with the same verdict and source times", async (t) => {
+test("D-REPLAY: the MCP CLI replays market and informational trader Evidence with original source times", async (t) => {
   const path = recordingPath(t);
   const draftPath = join(path, "..", "draft.json");
   const rules = policy.rules.filter(({ id }) => id !== "R-HONEYPOT");
@@ -149,6 +158,10 @@ test("D-REPLAY: the MCP CLI replays Jupiter Build, price and decimals with the s
   const mints = [inputMint, outputMint].join(",");
   const responses = {
     "/api/v3/coins/bonk": { platforms: { solana: outputMint } },
+    [tradersPath]: { data: { id: `solana_${outputMint}`, attributes: { traders: [{
+      address: taker, realized_pnl_usd: "-1.5", total_buy_count: 2, total_sell_count: 1,
+      average_buy_price_usd: "2", average_sell_price_usd: "0.5",
+    }] } } },
     ["/api/v3/onchain/simple/networks/solana/token_price/" + mints]: {
       data: { attributes: { token_prices: { [inputMint]: "1", [outputMint]: "1" } } },
     },
@@ -170,6 +183,7 @@ test("D-REPLAY: the MCP CLI replays Jupiter Build, price and decimals with the s
       const responses = ${JSON.stringify(responses)};
       if (!Object.hasOwn(responses, pathname)) throw Error("unexpected request");
       if (pathname === "/swap/v2/build" && searchParams.get("taker") !== ${JSON.stringify(taker)}) throw Error("no taker");
+      if (pathname === ${JSON.stringify(tradersPath)}) await new Promise((resolve) => setImmediate(resolve));
       return Response.json(responses[pathname]);
     };
   `;
@@ -178,6 +192,8 @@ test("D-REPLAY: the MCP CLI replays Jupiter Build, price and decimals with the s
   });
   assert.equal(live.verdict, "allow");
   assert.ok(live.ruleResults.every((result) => result.status === "pass"));
+  assert.equal(live.traderObservations?.status, "observed");
+  assert.ok(live.traderObservations.timestamp.value > live.evaluatedAt);
   assert.equal(loadProviderRecording(path).requestUrls.length, Object.keys(responses).length);
   const [recorded] = await evaluateMcpCli(["--replay", path, "--policy", draftPath], noNetwork);
   const { decisionRef: _liveRef, ...liveDetails } = live;
@@ -185,6 +201,7 @@ test("D-REPLAY: the MCP CLI replays Jupiter Build, price and decimals with the s
   assert.deepEqual(recordedDetails, {
     ...liveDetails,
     mode: "recorded",
+    traderObservations: { ...live.traderObservations, provenance: "recorded" },
     ruleResults: live.ruleResults.map((result) => ({
       ...result,
       observations: result.observations.map((observation) => ({ ...observation, provenance: "recorded" })),
