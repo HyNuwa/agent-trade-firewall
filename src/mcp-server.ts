@@ -9,6 +9,7 @@ import { createOfflinePolicyLifecycle } from "./policy.ts";
 import { createProviderRecorder, loadProviderRecording } from "./provider-recording.ts";
 import { defaultReplayFixturePath, loadReplayBundle } from "./replay.ts";
 import { createSolanaRpcClient } from "./solana-rpc.ts";
+import { createDevnetReviewWriter } from "./squads-review.ts";
 
 function sameFile(first: string, second: string): boolean {
   if (resolve(first) === resolve(second)) return true;
@@ -76,6 +77,7 @@ function createServer(argv: readonly string[]) {
       return createFirewallMcpServer({
         mode: "live", policy,
         clients: { coinGecko, clock, market: marketClients(), rpc },
+        review: createDevnetReviewWriter(),
         startRecording: recordPath ? () => {
           const recorder = createProviderRecorder({ clock });
           const fetch = recorder.fetch;

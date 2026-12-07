@@ -2,7 +2,7 @@
 
 Agent Trade Firewall is a planned pre-signing policy gate for AI agents that propose Solana swaps. The agent proposes a trade; deterministic rules evaluate the quote, token, route, and transaction against an operator-approved policy. The decision explains whether the candidate may proceed, must stop, or needs human review.
 
-> **Current status: recorded provider demo and opt-in live checks.** The prompt-injection demo replays real CoinGecko and Jupiter responses without a network connection or API keys. The [live MCP path](#run-the-live-mcp-check) gathers Evidence for a proposed Solana swap, including [optional Solana RPC simulation](#simulate-the-unsigned-swap-candidate). Neither path connects a signer, broadcasts a transaction, or writes a Squads proposal.
+> **Current status: recorded provider demo and opt-in live checks.** The prompt-injection demo replays real CoinGecko and Jupiter responses without a network connection or API keys. The [live MCP path](#run-the-live-mcp-check) gathers Evidence for a proposed Solana swap, including [optional Solana RPC simulation](#simulate-the-unsigned-swap-candidate). Neither path signs or broadcasts a swap. Live MCP can be explicitly configured to write a [memo-only Squads review draft on devnet](#write-a-squads-devnet-review-draft).
 
 ## Quickstart (recorded demo)
 
@@ -53,7 +53,7 @@ To reproduce the keyless capture method, set the same public taker variable and 
 
 ## How Solana is used
 
-The demo compares actual Solana Mint addresses and uses Jupiter Swap V2 Build to obtain a Quote and unsigned Solana instructions for the public taker. With `R-PROGRAMS` enabled, live MCP compares top-level program IDs from those instructions against an Approved Policy's allowlist. With `R-SIMULATION` enabled and RPC configured, live MCP simulates the unsigned Swap Candidate and evaluates reported balance effects. Neither flow checks runtime inner instructions, signs, broadcasts, or sends a multisig proposal.
+The demo compares actual Solana Mint addresses and uses Jupiter Swap V2 Build to obtain a Quote and unsigned Solana instructions for the public taker. With `R-PROGRAMS` enabled, live MCP compares top-level program IDs from those instructions against an Approved Policy's allowlist. With `R-SIMULATION` enabled and RPC configured, live MCP simulates the unsigned Swap Candidate and evaluates reported balance effects. Neither flow checks runtime inner instructions or signs or broadcasts a swap.
 
 ## Implemented vs. not live yet
 
@@ -62,7 +62,7 @@ The demo compares actual Solana Mint addresses and uses Jupiter Swap V2 Build to
 | Policy engine | 14 deterministic rules (`R-IDENTITY`, `R-PRICE`, `R-LIQUIDITY`, `R-SIZE`, `R-AGE`, `R-MINT-AUTHORITY`, `R-FREEZE-AUTHORITY`, `R-HONEYPOT`, `R-TRUST`, `R-HOLDERS`, `R-DEVELOPER`, `R-TRADE-CAP`, `R-PROGRAMS`, `R-SIMULATION`) and explicit revision approval (`src/policy.ts`, `src/evaluate.ts`) | `R-TRADERS`, `R-DAILY-CAP`, `D-ALTERNATIVE`, live LLM policy compiler, persistent policy store, operator auth |
 | Market & chain data | Recorded provider demo and separate synthetic fixtures; opt-in live CoinGecko identity, pricing, token security and holder metrics, routed pool reserves and creation times, and informational top-trader data; Jupiter unsigned candidate, Quote and top-level program IDs; opt-in Solana RPC simulation | Runtime inner-instruction checks |
 | Developer surfaces | Stdio MCP `evaluate` tool (`npm run mcp:server`, `npm run mcp:demo`) and Solana Agent Kit `firewall_trade` plugin (`npm run agent-kit:demo`) sharing one evaluator | Production transport hardening, persistent decision audit log (`D-AUDIT`) |
-| Signing & escalation | `block` and `escalate` refuse progression; `allow` returns a structured decision only; replay wallet/RPC stubs throw if touched | Real wallet signing, swap broadcasting, Squads multisig proposal drafting (`D-REVIEW`) |
+| Signing & escalation | `block` and `escalate` refuse progression; `allow` returns a structured Decision only; opt-in live MCP can submit a memo-only devnet draft (`D-REVIEW`) | Swap signing and broadcasting, mainnet proposals, Squads voting and execution |
 
 ## What the firewall is designed to do
 
@@ -70,7 +70,7 @@ The demo compares actual Solana Mint addresses and uses Jupiter Swap V2 Build to
 | --- | --- |
 | `allow` | The specific candidate passed all applicable checks. This is not a signature, a broadcast, or a guarantee of execution. |
 | `block` | A hard rule failed. The decision lists the reasons and may describe a different candidate to evaluate. |
-| `escalate` | A required fact is unknown or the policy explicitly calls for human review. The trade cannot proceed automatically; Squads is the planned review surface. |
+| `escalate` | A required fact is unknown or the policy explicitly calls for human review. The trade cannot proceed automatically; live MCP can optionally write a Squads review draft on devnet. |
 
 Operators define limits in plain language, review a compiled JSON policy, and approve the exact version to be enforced. The model is used for drafting policies, not for evaluating trades or granting exceptions. The target users are individual agent operators, treasury signers, and developers integrating the gate through MCP or Solana Agent Kit.
 
@@ -193,6 +193,27 @@ Start live MCP with `SOLANA_RPC_SIMULATION=1 node src/mcp-server.ts --live --pol
 If Jupiter Build supplied no explicit compute-unit limit, compute exhaustion or a VM failure with no conclusive cause (for example, truncated logs) is unknown. The firewall does not insert a limit because doing so would change the transaction and its fee.
 
 The check compares the taker's net effects to the exact input and Jupiter's minimum output. The SOL delta includes lamports in the taker's reported token accounts (so rent for the taker's own newly created account is not an extra spend) and is compared net of the reported transaction fee. Other reported token Mints must not change. This does not check effects beyond the taker and its reported token accounts, and successful simulation does not guarantee execution. RPC simulation is not captured by the GET-only provider recorder; replay never calls RPC and reports this rule as unknown.
+
+### Write a Squads devnet review draft
+
+This optional `D-REVIEW` workflow is for a devnet demo, not a signing gate. It uses Solana's public devnet RPC independently of the RPC used for mainnet swap simulation. It is off by default; replay, the Agent Kit plugin, and the existing demos never submit proposals.
+
+1. Provision a **dedicated devnet-only** proposer with devnet SOL for setup, rent and transaction fees. Inject its Solana JSON keypair array as `SQUADS_DEVNET_PROPOSER_KEYPAIR` through your local secret management; do not paste it into commands, logs or committed files. Set `SQUADS_DEVNET_REVIEWER_PUBLIC_KEY` to a separate Treasury Signer's public key.
+2. Run setup once, then set `SQUADS_DEVNET_MULTISIG` to the public `multisig` address it prints. Setup grants the proposer initiate-only permission; only the separate reviewer has vote and execute permissions.
+
+   ```sh
+   SQUADS_DEVNET_REVIEW=1 node src/squads-devnet-setup.ts
+   ```
+
+3. Start live MCP with the existing provider configuration and a reviewed policy, and call `evaluate` with a Trade Intent that escalates:
+
+   ```sh
+   SQUADS_DEVNET_REVIEW=1 node src/mcp-server.ts --live --policy path/to/reviewed-policy.json
+   ```
+
+The output keeps the original Decision and adds `reviewProposal` with the result of the handoff. A successful write carries a single public memo instruction with the `decisionRef`, candidate reference, verdict and unknown Rule IDs. Save the MCP Decision if you need its full Evidence later. Open the returned Squads UI link and set its RPC to `https://api.devnet.solana.com` and its multisig to the returned address, then locate the returned transaction index. The Explorer link points to the exact proposal account on devnet. A failure is reported separately and does not turn an Escalation into an Allow. Check devnet before resubmitting after a failure: e.g. a confirmation timeout does not prove the draft was not created. Separate evaluations can create separate drafts.
+
+The firewall does not activate, vote on or execute these drafts. No swap instructions, assets or signing authority are handed to Squads. The write path is covered by fake RPC tests; real writes require the explicitly enabled setup and live commands above.
 
 ## Run the offline Solana Agent Kit plugin
 
