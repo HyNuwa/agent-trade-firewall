@@ -2,7 +2,7 @@
 
 **What to build:** Replace the committed demo recordings, which were captured from the keyless public endpoints, with a capture from `pro-api.coingecko.com`. The capture uses an Analyst key and includes the megafilter discovery. The offline demo then replays real Pro responses.
 
-**Blocked by:** 11
+**Blocked by:** 11, 13
 
 **Status:** ready-for-human (needs the operator's API key; do not hand the key to an agent)
 
