@@ -91,6 +91,11 @@ for (const [label, fetch, reason] of [
   ["429", async () => new Response(null, { status: 429 }), /rate limit.*429/i],
   ["request failure", async () => { throw new Error("fixture-not-an-api-key"); }, /request failed/i],
   ["malformed JSON", async () => new Response("{"), /malformed JSON/i],
+  ["wrong Mint", async () => Response.json({ data: {
+    id: `solana_${intent.inputMint}`, type: "top_trader", attributes: { traders: [trader] },
+  } }), /data\.id.*requested Mint/],
+  ["missing Mint", async () => Response.json({ data: { type: "top_trader", attributes: { traders: [trader] } } }),
+    /data\.id.*requested Mint/],
   ["shape mismatch", async () => tradersResponse({}), /traders/i],
   ["empty sample", async () => tradersResponse([]), /traders/i],
   ["null value", async () => tradersResponse([{ ...trader, average_sell_price_usd: null }]), /average_sell_price_usd/],

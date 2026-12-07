@@ -112,8 +112,12 @@ export function createCoinGeckoClient({
       : { status: "unavailable", reason: "CoinGecko platforms.solana is missing or not a valid Solana Mint." } as const;
   }
 
-  function topTraders(payload: unknown) {
-    const rows = (payload as { data?: { attributes?: { traders?: unknown } } } | null)?.data?.attributes?.traders;
+  function topTraders(payload: unknown, outputMint: string) {
+    const data = (payload as { data?: { id?: unknown; attributes?: { traders?: unknown } } } | null)?.data;
+    if (data?.id !== `solana_${outputMint}`) {
+      return { status: "unavailable", reason: "CoinGecko data.id does not identify the requested Mint." } as const;
+    }
+    const rows = data.attributes?.traders;
     if (!Array.isArray(rows) || rows.length === 0) {
       return { status: "unavailable", reason: "CoinGecko data.attributes.traders is missing, empty or invalid." } as const;
     }
@@ -141,7 +145,7 @@ export function createCoinGeckoClient({
       const locator = `/onchain/networks/solana/tokens/${encodeURIComponent(outputMint)}/top_traders?sort=realized_pnl_usd_desc`;
       const { result, metadata } = await request(locator);
       return {
-        ...("payload" in result ? topTraders(result.payload) : result),
+        ...("payload" in result ? topTraders(result.payload, outputMint) : result),
         ...metadata,
         subject: { network: "solana", tokenAddress: outputMint },
         source: { provider: "CoinGecko", locator, field: "data.attributes.traders" },
