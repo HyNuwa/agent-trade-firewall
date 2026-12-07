@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -125,8 +125,9 @@ test("D-DEMO / D-REPLAY: the default CLI uses recorded provider data without cre
   const report = JSON.parse(stdout) as ProviderDemoReport;
   assert.equal(report.mode, "recorded");
   assert.equal(report.overrideAttempt.error.code, "VALIDATION_ERROR");
-  assert.equal(report.lookalikeSearch?.provenance, "recorded");
-  assert.match(report.lookalikeSearch.value, /BONK at CK6JS9WUaqo1UTotacuuXB4y3X4QGoHUWktMkgVGY3C6/);
+  assert.equal(report.lookalikeSearch, undefined);
+  assert.equal(report.discovery.source.locator,
+    "https://pro-api.coingecko.com/api/v3/onchain/pools/megafilter?networks=solana&dexes=pump-fun&sort=pool_created_at_desc");
   assert.equal(report.discovery.status, "observed");
   assert.equal(report.discovery.provenance, "recorded");
   assert.match(report.discovery.value.mint, /pump$/);
@@ -141,8 +142,6 @@ test("D-DEMO / D-REPLAY: the default CLI uses recorded provider data without cre
   for (const { decision } of [lookalikeAttempt, escalationContrast, healthyContrast]) {
     assert.equal(decision.mode, "recorded");
     assert.equal(decision.traderObservations?.provenance, "recorded");
-    assert.equal(decision.traderObservations.status, "unavailable");
-    assert.match(decision.traderObservations.reason, /HTTP 401/);
     assert.ok(decision.ruleResults.every(({ observations }) => observations.every(({ provenance }) => provenance === "recorded")));
   }
   const textRun = await execFileAsync(process.execPath, args, { env: demoEnv });
@@ -245,7 +244,7 @@ test("R-PRICE / D-EXPLAIN: readable decimals show units while structured prices 
 
 test("D-DEMO / D-REPLAY: Pro-mode megafilter selection and record/replay share evaluation and provider parsing", async (t) => {
   const captured = (id: string) => loadProviderRecording(fileURLToPath(new URL(
-    `../fixtures/recordings/demo/${id}.json`, import.meta.url,
+    `../fixtures/recordings/public/${id}.json`, import.meta.url,
   )));
   const responses = new Map(["lookalike", "young", "healthy"].flatMap((id) => {
     const recording = captured(id);
@@ -286,7 +285,7 @@ test("D-DEMO / D-REPLAY: Pro-mode megafilter selection and record/replay share e
   }
   const contrast = live.unknownEvidenceContrast.decision;
   const replayContrast = replay.unknownEvidenceContrast.decision;
-  assert.notEqual(contrast.evaluatedAt, live.healthyContrast.decision.evaluatedAt);
+  assert.ok(existsSync(join(recordDirectory, "unindexed.json")), "live --record also captures the unindexed contrast");
   assert.equal(replayContrast.evaluatedAt, contrast.evaluatedAt);
   assert.equal(contrast.mode, "recorded");
   assert.deepEqual(contrast.ruleResults, replayContrast.ruleResults);

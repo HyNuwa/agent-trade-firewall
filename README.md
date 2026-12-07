@@ -44,7 +44,7 @@ The thresholds below are **demo values, not production defaults**. All enabled r
 
 `R-HONEYPOT` is not enabled: CoinGecko reports the honeypot signal as unknown on Solana. The demo enforces the Solana authority checks for equivalent sell-blocking risks: an active mint authority and an active freeze authority. These checks do not prove the absence of all sell restrictions.
 
-The [committed recordings](fixtures/recordings/demo) were captured **2026-12-07 UTC** from CoinGecko public REST, CoinGecko's public GeckoTerminal onchain API, and keyless Jupiter Swap V2 Build. The public capture uses GeckoTerminal's Solana new-pools feed filtered to pump.fun, not the Pro megafilter. It serves the original responses at their original retrieval and evaluation times. Public top-trader requests returned HTTP 401 and are shown as unavailable, not zero. The demo labels Evidence as `recorded` or `live`; the older synthetic storyline is available separately with `npm run demo -- --synthetic`.
+The [committed recordings](fixtures/recordings/demo) were captured **2026-12-07 UTC** from the **CoinGecko Pro API** (`pro-api.coingecko.com`, Analyst plan) and Jupiter Swap V2 Build with `npm run demo -- --live --record`. The young pump.fun pool was selected at capture time from the Pro onchain megafilter. Every scenario, including the Scorch contrast, is a real provider response served at its original retrieval and evaluation times; the API key is never stored in a recording. The demo labels Evidence as `recorded` or `live`; the older synthetic storyline is available separately with `npm run demo -- --synthetic`. Earlier keyless captures are kept in [`fixtures/recordings/public`](fixtures/recordings/public) as test fixtures for the public-API path.
 
 `npm run --silent demo -- --json` returns machine-readable output. To verify the offline suite and both developer surfaces:
 
@@ -57,7 +57,7 @@ npm run agent-kit:demo
 
 ## Run or record the live demo
 
-Set `API_COINGECKO` to a CoinGecko Pro key with megafilter access and `JUPITER_TAKER_PUBLIC_KEY` to a Solana **public key** in your environment. `JUPITER_API_KEY` is optional. See [`.env.example`](.env.example); the CLI does not load an env file automatically. Do not use a private key or seed phrase. No CoinGecko Pro key was available to verify the Pro command against the real service; its request and replay flow are covered with injected responses.
+Set `API_COINGECKO` to a CoinGecko Pro key with megafilter access and `JUPITER_TAKER_PUBLIC_KEY` to a Solana **public key** in your environment. `JUPITER_API_KEY` is optional. See [`.env.example`](.env.example); the CLI does not load an env file automatically. Do not use a private key or seed phrase.
 
 ```sh
 npm run demo -- --live
@@ -65,7 +65,7 @@ npm run demo -- --live --record ./demo-capture
 npm run demo -- --replay ./demo-capture
 ```
 
-Pro mode selects a pump.fun pool at run time from the CoinGecko onchain megafilter sorted by pool creation time, requiring the pool to be less than 30 minutes old. If discovery is unavailable, the demo labels the reason and shows the committed recording as a separate offline example. After a Trade Intent is evaluated, missing required Evidence remains `unknown` in its live Decision. A replay `ALLOW` is not a replacement for a live Decision. Use a separate capture directory: `--record` writes one provider-response file per completed live scenario; an interrupted capture may be incomplete. The unindexed pool contrast is always labeled recorded; when a directory has no `unindexed.json`, it uses the committed contrast recording.
+Pro mode selects a pump.fun pool at run time from the CoinGecko onchain megafilter sorted by pool creation time, requiring the pool to be less than 30 minutes old. If discovery is unavailable, the demo labels the reason and shows the committed recording as a separate offline example. After a Trade Intent is evaluated, missing required Evidence remains `unknown` in its live Decision. A replay `ALLOW` is not a replacement for a live Decision. Use a separate capture directory: `--record` writes one provider-response file per completed live scenario; an interrupted capture may be incomplete. With `--record`, the unindexed pool contrast is also captured live; otherwise it replays the committed contrast recording and is labeled recorded.
 
 To reproduce the keyless capture method, set the same public taker variable and use `npm run demo -- --public --record ./public-demo-capture`. This also captures and replays `unindexed.json` using the Scorch contrast Approved Policy. Public onchain requests are paced, so allow several minutes. The BONK example constrains Jupiter Build to 18 route accounts to favor a simple route. Pool age and liquidity remain unknown if Jupiter returns a split/multi-pool route or CoinGecko cannot match its pool. Public endpoint coverage and rate limits differ from Pro; current market conditions can change verdicts in both live modes.
 
