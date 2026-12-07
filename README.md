@@ -69,6 +69,8 @@ Pro mode selects a pump.fun pool at run time from the CoinGecko onchain megafilt
 
 To reproduce the keyless capture method, set the same public taker variable and use `npm run demo -- --public --record ./public-demo-capture`. This also captures and replays `unindexed.json` using the Scorch contrast Approved Policy. Public onchain requests are paced, so allow several minutes. The BONK example constrains Jupiter Build to 18 route accounts to favor a simple route. Pool age and liquidity remain unknown if Jupiter returns a split/multi-pool route or CoinGecko cannot match its pool. Public endpoint coverage and rate limits differ from Pro; current market conditions can change verdicts in both live modes.
 
+The demo requires capture format version 2. Version 1 demo captures used different provider requests and cannot be replayed with this demo; re-record into a new directory with the keyless command above.
+
 ## How CoinGecko API is used
 
 - `/coins/{id}` provides `platforms.solana` for Canonical Mint checks. Onchain token prices and token decimals provide the USD Reference Price and input valuation.

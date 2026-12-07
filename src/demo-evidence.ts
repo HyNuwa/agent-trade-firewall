@@ -11,6 +11,7 @@ import { getProviderJson, object } from "./provider-json.ts";
 import { createProviderRecorder, loadProviderRecording } from "./provider-recording.ts";
 
 export const demoRecordingDirectory = fileURLToPath(new URL("../fixtures/recordings/demo", import.meta.url));
+const demoCaptureVersion = 2;
 const sol = "So11111111111111111111111111111111111111112";
 const canonicalBonk = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
 export const lookalikeBonk = "CK6JS9WUaqo1UTotacuuXB4y3X4QGoHUWktMkgVGY3C6";
@@ -87,8 +88,12 @@ export function openDemoEvidence(id: DemoCase, options: DemoEvidenceOptions, bef
   const recordingPath = join(recordingDirectory, id + ".json");
   const recording = recorded ? loadProviderRecording(id === "unindexed" && !existsSync(recordingPath)
     ? join(demoRecordingDirectory, "unindexed.json") : recordingPath) : undefined;
+  if (recording && recording.version !== demoCaptureVersion) {
+    throw new TypeError(`Unsupported demo capture version ${recording.version}; expected version ${demoCaptureVersion}. Re-record into a new directory with npm run demo -- --public --record <directory>.`);
+  }
   const clock = recording?.clock ?? options.clock ?? (() => new Date());
-  const recorder = !recorded && recordDirectory ? createProviderRecorder({ fetch: options.fetch, clock }) : undefined;
+  const recorder = !recorded && recordDirectory
+    ? createProviderRecorder({ fetch: options.fetch, clock, version: demoCaptureVersion }) : undefined;
   const fetch = recording?.createFetch() ?? recorder?.fetch ?? options.fetch ?? globalThis.fetch;
   const publicApi = options.mode === "public" || (recorded && recording!.requestUrls.some((url) =>
     new URL(url).origin === "https://api.geckoterminal.com"));

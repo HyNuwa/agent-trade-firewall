@@ -7,7 +7,7 @@ const credentialPattern = /x-cg-(?:pro|demo)-api-key|x-api-key|\bCG-[A-Za-z0-9_-
 const timestamp = z.string().datetime({ precision: 3 });
 const entryFields = { url: z.string().url(), retrievedAt: timestamp };
 const recordingSchema = z.object({
-  version: z.literal(1),
+  version: z.union([z.literal(1), z.literal(2)]),
   evaluatedAt: timestamp,
   responses: z.array(z.union([
     z.object({
@@ -74,7 +74,8 @@ function toResponse(entry: Extract<RecordedResponse, { status: number }>, header
 export function createProviderRecorder({
   fetch = globalThis.fetch,
   clock = () => new Date(),
-}: { fetch?: typeof globalThis.fetch; clock?: () => Date } = {}) {
+  version = 1,
+}: { fetch?: typeof globalThis.fetch; clock?: () => Date; version?: z.infer<typeof recordingSchema>["version"] } = {}) {
   const responses: RecordedResponse[] = [];
   const recordingFetch: typeof globalThis.fetch = async (input, init) => {
     const { url, redact, signal } = safeRequest(input, init);
@@ -109,7 +110,7 @@ export function createProviderRecorder({
   return {
     fetch: recordingFetch,
     save(path: string, evaluatedAt: string) {
-      writeFileSync(path, JSON.stringify({ version: 1, evaluatedAt, responses }, null, 2) + "\n", { mode: 0o600 });
+      writeFileSync(path, JSON.stringify({ version, evaluatedAt, responses }, null, 2) + "\n", { mode: 0o600 });
     },
   };
 }
@@ -128,9 +129,10 @@ export function loadProviderRecording(path: string) {
     safeRequest(entry.url).url !== entry.url ||
     ("status" in entry && bodylessStatuses.has(entry.status) && entry.body !== null)
   )) throw new TypeError("Invalid provider recording.");
-  const { evaluatedAt, responses } = parsed.data;
+  const { version, evaluatedAt, responses } = parsed.data;
   const clock = () => new Date(evaluatedAt);
   return {
+    version,
     clock,
     requestUrls: responses.map(({ url }) => url),
     createFetch(): typeof globalThis.fetch {

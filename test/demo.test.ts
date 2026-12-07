@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { openDemoEvidence } from "../src/demo-evidence.ts";
 import {
   formatPromptInjectionDemo,
   runPromptInjectionDemo,
@@ -13,7 +14,7 @@ import {
   type PromptInjectionDemoReport,
   type ProviderDemoReport,
 } from "../src/prompt-injection-demo.ts";
-import { loadProviderRecording } from "../src/provider-recording.ts";
+import { createProviderRecorder, loadProviderRecording } from "../src/provider-recording.ts";
 
 const execFileAsync = promisify(execFile);
 const demoEntryPath = fileURLToPath(new URL("../src/prompt-injection-demo.ts", import.meta.url));
@@ -159,6 +160,17 @@ test("D-DEMO: the full Approved Policy checks provider Evidence with documented 
   const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
   for (const id of expectedDemoRules) assert.ok(readme.includes(`\`${id}\``), id);
   assert.match(readme, /demo values, not production defaults/i);
+});
+
+test("D-DEMO / D-REPLAY: legacy demo capture version 1 is rejected with re-recording instructions", async (t) => {
+  const recordingDirectory = mkdtempSync(join(tmpdir(), "firewall-demo-v1-"));
+  t.after(() => rmSync(recordingDirectory, { recursive: true, force: true }));
+  const now = "2026-12-07T04:00:00.000Z";
+  const recorder = createProviderRecorder({ fetch: async () => Response.json({}), clock: () => new Date(now) });
+  await recorder.fetch(`https://api.jup.ag/swap/v2/build?inputMint=So11111111111111111111111111111111111111112&outputMint=${canonicalBonk}&amount=1000000&taker=${canonicalBonk}&maxAccounts=18`);
+  recorder.save(join(recordingDirectory, "healthy.json"), now);
+  assert.throws(() => openDemoEvidence("healthy", { mode: "recorded", recordingDirectory }),
+    /demo capture version 1.*version 2.*npm run demo -- --public --record/i);
 });
 
 test("R-HONEYPOT / D-DEMO: the Solana demo enforces the two authorities instead of the unknown honeypot signal", async () => {
