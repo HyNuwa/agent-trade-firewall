@@ -186,6 +186,19 @@ test("R-IDENTITY: a stalled response body times out and is aborted at 5 seconds 
   assert.equal(requests, 1);
 });
 
+test("R-IDENTITY: a non-2xx response cancels its unread body without waiting for cancellation", { timeout: 1_000 }, async () => {
+  let cancellations = 0;
+  const body = new ReadableStream({
+    cancel() {
+      cancellations++;
+      return new Promise<void>(() => {});
+    },
+  });
+
+  expectUnavailable(await gather(async () => new Response(body, { status: 503 })), "CoinGecko returned HTTP 503.");
+  assert.equal(cancellations, 1);
+});
+
 for (const [failure, response, reason] of [
   ["non-2xx", () => new Response("not found", { status: 404 }), "CoinGecko returned HTTP 404."],
   ["429", () => new Response("slow down", { status: 429 }), "CoinGecko rate limit (HTTP 429)."],

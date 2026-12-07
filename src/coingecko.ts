@@ -37,6 +37,7 @@ export function createCoinGeckoClient({
       return { status: "unavailable", reason: "CoinGecko request failed." };
     }
     if (!response.ok) {
+      void response.body?.cancel().catch(() => {});
       return {
         status: "unavailable",
         reason: response.status === 429 ? "CoinGecko rate limit (HTTP 429)." : `CoinGecko returned HTTP ${response.status}.`,
