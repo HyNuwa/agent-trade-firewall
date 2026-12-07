@@ -1,7 +1,9 @@
 import { readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { createCoinGeckoPricingClient } from "./coingecko-pricing.ts";
 import { createCoinGeckoClient } from "./coingecko.ts";
+import { buildPath, createJupiterClient, jupiterBaseUrl } from "./jupiter.ts";
 import { createFirewallMcpServer } from "./mcp.ts";
 import { createOfflinePolicyLifecycle } from "./policy.ts";
 import { createProviderRecorder, loadProviderRecording } from "./provider-recording.ts";
@@ -42,27 +44,45 @@ function createServer(argv: readonly string[]) {
     const policy = lifecycle.approve(lifecycle.review(policyDocument));
     if (replay) {
       const recording = loadProviderRecording(argv[1]);
+      const takerPublicKey = recording.requestUrls.map((url) => new URL(url)).find((url) =>
+        url.origin === jupiterBaseUrl && url.pathname === buildPath
+      )?.searchParams.get("taker");
       return createFirewallMcpServer({
         mode: "recorded", policy,
         replayClients: () => {
           const { createFetch, clock } = recording;
-          return { coinGecko: createCoinGeckoClient({ mode: "recorded", fetch: createFetch(), clock }), clock, mode: "recorded" };
-        },
-      });
-    }
-    if (recordPath) {
-      return createFirewallMcpServer({
-        mode: "live", policy,
-        startRecording: () => {
-          const recorder = createProviderRecorder({ clock });
+          const fetch = createFetch();
           return {
-            clients: { coinGecko: createCoinGeckoClient({ fetch: recorder.fetch, clock }), clock },
-            save: (evaluatedAt) => recorder.save(recordPath, evaluatedAt),
+            coinGecko: createCoinGeckoClient({ mode: "recorded", fetch, clock }),
+            clock,
+            mode: "recorded",
+            market: takerPublicKey ? {
+              jupiter: createJupiterClient({ takerPublicKey, fetch, clock, env: {} }),
+              pricing: createCoinGeckoPricingClient({ mode: "recorded", fetch, clock }),
+            } : undefined,
           };
         },
       });
     }
-    if (coinGecko) return createFirewallMcpServer({ mode: "live", policy, clients: { coinGecko, clock } });
+    if (coinGecko) {
+      const takerPublicKey = process.env.JUPITER_TAKER_PUBLIC_KEY;
+      const marketClients = (fetch?: typeof globalThis.fetch) => takerPublicKey ? {
+        jupiter: createJupiterClient({ takerPublicKey, clock, fetch }),
+        pricing: createCoinGeckoPricingClient({ clock, fetch }),
+      } : undefined;
+      return createFirewallMcpServer({
+        mode: "live", policy,
+        clients: { coinGecko, clock, market: marketClients() },
+        startRecording: recordPath ? () => {
+          const recorder = createProviderRecorder({ clock });
+          const fetch = recorder.fetch;
+          return {
+            clients: { coinGecko: createCoinGeckoClient({ fetch, clock }), clock, market: marketClients(fetch) },
+            save: (evaluatedAt) => recorder.save(recordPath, evaluatedAt),
+          };
+        } : undefined,
+      });
+    }
   }
   throw new Error("Usage: node src/mcp-server.ts [--fixtures <path> | --live --policy <path> [--record <path>] | --replay <path> --policy <path>]");
 }

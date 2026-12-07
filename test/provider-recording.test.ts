@@ -27,6 +27,8 @@ const fakeKey = "fake-provider-credential";
 const retrievedAt = "2026-12-05T12:00:01.000Z";
 const evaluatedAt = "2026-12-05T12:00:02.000Z";
 const requestUrl = "https://pro-api.coingecko.com/api/v3/coins/bonk";
+const serverPath = fileURLToPath(new URL("../src/mcp-server.ts", import.meta.url));
+const noNetwork = 'globalThis.fetch = async () => { throw Error("unexpected network request"); };';
 
 function recordingPath(t: TestContext) {
   const directory = mkdtempSync(join(tmpdir(), "firewall-recording-"));
@@ -96,46 +98,98 @@ test("D-REPLAY: replay starts without keys and never calls the network, includin
   assert.equal(network.mock.callCount(), 0);
 });
 
+async function evaluateMcpCli(args: string[], preload: string, env: Record<string, string> = {}, count = 1) {
+  const client = new Client({ name: "provider-recording-test", version: "0.0.0" });
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: ["--import", `data:text/javascript,${encodeURIComponent(preload)}`, serverPath, ...args],
+    env: { API_COINGECKO: "", JUPITER_API_KEY: "", JUPITER_TAKER_PUBLIC_KEY: "", ...env },
+    stderr: "pipe",
+  });
+  await client.connect(transport);
+  try {
+    const decisions: Decision[] = [];
+    for (let i = 0; i < count; i++) {
+      const result = await client.callTool({ name: "evaluate", arguments: intent });
+      assert.notEqual(result.isError, true, JSON.stringify(result.content));
+      decisions.push(result.structuredContent as Decision);
+    }
+    return decisions;
+  } finally {
+    await client.close();
+  }
+}
+
 test("D-REPLAY: the MCP CLI records one evaluation and replays it repeatedly without credentials", async (t) => {
   const path = recordingPath(t);
   const draftPath = join(path, "..", "draft.json");
   writeFileSync(draftPath, JSON.stringify(policy));
-  const serverPath = fileURLToPath(new URL("../src/mcp-server.ts", import.meta.url));
   const provider = `globalThis.fetch = async (_url, init) => {
     if (new Headers(init?.headers).get("x-cg-pro-api-key") !== ${JSON.stringify(fakeKey)}) throw Error("unexpected request");
     return Response.json({ platforms: { solana: ${JSON.stringify(canonicalMint)} } });
   };`;
-  const noNetwork = 'globalThis.fetch = async () => { throw Error("unexpected network request"); };';
-  async function evaluate(args: string[], preload: string, key: string, count = 1) {
-    const client = new Client({ name: "provider-recording-test", version: "0.0.0" });
-    const transport = new StdioClientTransport({
-      command: process.execPath,
-      args: ["--import", `data:text/javascript,${encodeURIComponent(preload)}`, serverPath, ...args],
-      env: { API_COINGECKO: key, JUPITER_API_KEY: "" },
-      stderr: "pipe",
-    });
-    await client.connect(transport);
-    try {
-      const decisions: Decision[] = [];
-      for (let i = 0; i < count; i++) {
-        const result = await client.callTool({ name: "evaluate", arguments: intent });
-        assert.notEqual(result.isError, true, JSON.stringify(result.content));
-        decisions.push(result.structuredContent as Decision);
-      }
-      return decisions;
-    } finally {
-      await client.close();
-    }
-  }
-  const [live] = await evaluate(["--live", "--policy", draftPath, "--record", path], provider, fakeKey);
+  const [live] = await evaluateMcpCli(["--live", "--policy", draftPath, "--record", path], provider, { API_COINGECKO: fakeKey });
   assert.equal(live.mode, "live");
   assert.equal(live.verdict, "block");
-  const [first, second] = await evaluate(["--replay", path, "--policy", draftPath], noNetwork, "", 2);
+  const [first, second] = await evaluateMcpCli(["--replay", path, "--policy", draftPath], noNetwork, {}, 2);
   assert.equal(first.mode, "recorded");
   assert.equal(first.verdict, live.verdict);
   assert.equal(first.evaluatedAt, live.evaluatedAt);
   assert.equal(first.ruleResults[0].observations[1]?.provenance, "recorded");
   assert.deepEqual(second, first);
+});
+
+test("D-REPLAY: the MCP CLI replays Jupiter Build, price and decimals with the same verdict and source times", async (t) => {
+  const path = recordingPath(t);
+  const draftPath = join(path, "..", "draft.json");
+  const rules = policy.rules.filter(({ id }) => id !== "R-HONEYPOT");
+  writeFileSync(draftPath, JSON.stringify({ ...policy, rules }));
+  const taker = "11111111111111111111111111111111";
+  const { inputMint, outputMint } = intent;
+  const mints = [inputMint, outputMint].join(",");
+  const responses = {
+    "/api/v3/coins/bonk": { platforms: { solana: outputMint } },
+    ["/api/v3/onchain/simple/networks/solana/token_price/" + mints]: {
+      data: { attributes: { token_prices: { [inputMint]: "1", [outputMint]: "1" } } },
+    },
+    ["/api/v3/onchain/networks/solana/tokens/multi/" + mints]: {
+      data: [inputMint, outputMint].map((address, i) => ({ type: "token", attributes: { address, decimals: i === 0 ? 6 : 9 } })),
+    },
+    "/swap/v2/build": {
+      inputMint, outputMint, swapMode: "ExactIn", inAmount: intent.amount.value, outAmount: "25000000000",
+      computeBudgetInstructions: [], setupInstructions: [], otherInstructions: [],
+      swapInstruction: { programId: taker, accounts: [], data: "AA==" }, cleanupInstruction: null, tipInstruction: null,
+    },
+  };
+  const provider = `
+    const OriginalDate = Date;
+    let now = OriginalDate.parse("2026-12-05T12:00:00.000Z");
+    globalThis.Date = class extends OriginalDate { constructor(...args) { super(...(args.length ? args : [now++])); } };
+    globalThis.fetch = async (url, init) => {
+      const { pathname, searchParams } = new URL(url);
+      const responses = ${JSON.stringify(responses)};
+      if (!Object.hasOwn(responses, pathname)) throw Error("unexpected request");
+      if (pathname === "/swap/v2/build" && searchParams.get("taker") !== ${JSON.stringify(taker)}) throw Error("no taker");
+      return Response.json(responses[pathname]);
+    };
+  `;
+  const [live] = await evaluateMcpCli(["--live", "--policy", draftPath, "--record", path], provider, {
+    API_COINGECKO: fakeKey, JUPITER_TAKER_PUBLIC_KEY: taker,
+  });
+  assert.equal(live.verdict, "allow");
+  assert.ok(live.ruleResults.every((result) => result.status === "pass"));
+  assert.equal(loadProviderRecording(path).requestUrls.length, Object.keys(responses).length);
+  const [recorded] = await evaluateMcpCli(["--replay", path, "--policy", draftPath], noNetwork);
+  const { decisionRef: _liveRef, ...liveDetails } = live;
+  const { decisionRef: _recordedRef, ...recordedDetails } = recorded;
+  assert.deepEqual(recordedDetails, {
+    ...liveDetails,
+    mode: "recorded",
+    ruleResults: live.ruleResults.map((result) => ({
+      ...result,
+      observations: result.observations.map((observation) => ({ ...observation, provenance: "recorded" })),
+    })),
+  });
 });
 
 test("D-AUDIT: the MCP CLI rejects recording to the Approved Policy file at startup", (t) => {
@@ -144,7 +198,6 @@ test("D-AUDIT: the MCP CLI rejects recording to the Approved Policy file at star
   writeFileSync(draftPath, draft);
   const alias = join(draftPath, "..", "policy-link.json");
   symlinkSync(draftPath, alias);
-  const serverPath = fileURLToPath(new URL("../src/mcp-server.ts", import.meta.url));
   for (const recordPath of ["./evaluation.json", alias]) {
     const startup = spawnSync(process.execPath, [
       serverPath, "--live", "--policy", draftPath, "--record", recordPath,

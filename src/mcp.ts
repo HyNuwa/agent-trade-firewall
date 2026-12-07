@@ -92,8 +92,7 @@ function errorResult(payload: ReplayEvaluationError) {
 }
 
 type GatherOptions = { policy: ApprovedPolicy } & (
-  | { mode: "live"; clients: EvidenceClients }
-  | { mode: "live"; startRecording: () => { clients: EvidenceClients; save: (evaluatedAt: string) => void } }
+  | { mode: "live"; clients: EvidenceClients; startRecording?: () => { clients: EvidenceClients; save: (evaluatedAt: string) => void } }
   | { mode: "recorded"; replayClients: () => EvidenceClients }
 );
 
@@ -101,8 +100,8 @@ async function evaluateTrade(options: LoadedReplayBundle | GatherOptions, input:
   if (!("mode" in options)) return evaluateReplayTrade(options, input);
   const intent = parseTradeIntent(input);
   if ("error" in intent) return intent;
-  const { clients, save } = "startRecording" in options ? options.startRecording()
-    : { clients: options.mode === "recorded" ? options.replayClients() : options.clients, save: undefined };
+  const { clients, save } = options.mode === "recorded" ? { clients: options.replayClients(), save: undefined }
+    : options.startRecording?.() ?? { clients: options.clients, save: undefined };
   const snapshot = await gatherEvidence(intent, options.policy, clients);
   const decision = createOfflineEvaluator(snapshot)(intent, options.policy);
   save?.(snapshot.evaluatedAt);
@@ -111,6 +110,7 @@ async function evaluateTrade(options: LoadedReplayBundle | GatherOptions, input:
 
 export function createFirewallMcpServer(options: LoadedReplayBundle | GatherOptions): Server {
   const mode = "mode" in options ? options.mode : "offline-synthetic";
+  const market = "mode" in options && options.mode === "live" && options.clients.market;
   if ("mode" in options) requireApprovedPolicy(options.policy);
   const server = new Server(
     { name: "agent-trade-firewall", version: "0.0.0" },
@@ -123,7 +123,9 @@ export function createFirewallMcpServer(options: LoadedReplayBundle | GatherOpti
         name: "evaluate",
         title: "Evaluate Solana Swap Intent",
         description: mode === "live"
-          ? "Evaluates a proposed Solana swap Trade Intent using live CoinGecko identity Evidence. Identity mismatches block; otherwise the identity-only check escalates. No signing or transaction submission."
+          ? market
+            ? "Evaluates a proposed Solana swap Trade Intent using live CoinGecko and Jupiter Evidence. No signing or transaction submission."
+            : "Evaluates a proposed Solana swap Trade Intent using live CoinGecko identity Evidence. Identity mismatches block; otherwise the identity-only check escalates. No signing or transaction submission."
           : mode === "recorded"
             ? "Evaluates a proposed Solana swap Trade Intent using recorded provider responses at their original evaluation time. No live API calls, signing, or transaction submission."
             : "Evaluates a proposed Solana swap TradeIntent against the operator-approved policy using offline recorded fixtures. Returns a structured allow, block, or escalate decision. Offline replay only: no live API calls, no signing, and no transaction submission.",

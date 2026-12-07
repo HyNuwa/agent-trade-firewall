@@ -132,6 +132,7 @@ export function loadProviderRecording(path: string) {
   const clock = () => new Date(evaluatedAt);
   return {
     clock,
+    requestUrls: responses.map(({ url }) => url),
     createFetch(): typeof globalThis.fetch {
       const byUrl = new Map<string, RecordedResponse[]>();
       for (const entry of responses) {
