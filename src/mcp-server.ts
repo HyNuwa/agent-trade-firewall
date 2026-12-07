@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { createCoinGeckoPricingClient } from "./coingecko-pricing.ts";
 import { createCoinGeckoClient } from "./coingecko.ts";
+import { createJupiterClient } from "./jupiter.ts";
 import { createFirewallMcpServer } from "./mcp.ts";
 import { createOfflinePolicyLifecycle } from "./policy.ts";
 import { defaultReplayFixturePath, loadReplayBundle } from "./replay.ts";
@@ -22,7 +24,12 @@ function createServer(argv: readonly string[]) {
       throw new TypeError("Expected a JSON Draft Policy for --policy.");
     }
     const policy = lifecycle.approve(lifecycle.review(policyDocument));
-    return createFirewallMcpServer({ mode: "live", policy, clients: { coinGecko, clock } });
+    const takerPublicKey = process.env.JUPITER_TAKER_PUBLIC_KEY;
+    const market = takerPublicKey ? {
+      jupiter: createJupiterClient({ takerPublicKey, clock }),
+      pricing: createCoinGeckoPricingClient({ clock }),
+    } : undefined;
+    return createFirewallMcpServer({ mode: "live", policy, clients: { coinGecko, clock, market } });
   }
   throw new Error("Usage: node src/mcp-server.ts [--fixtures <path> | --live --policy <path>]");
 }

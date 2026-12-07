@@ -2,7 +2,7 @@
 
 Agent Trade Firewall is a planned pre-signing policy gate for AI agents that propose Solana swaps. The agent proposes a trade; deterministic rules evaluate the quote, token, route, and transaction against an operator-approved policy. The decision explains whether the candidate may proceed, must stop, or needs human review.
 
-> **Current status: offline replay and opt-in live token checks.** The demos run end to end against local synthetic fixtures (`fixtures/replay.json`) with no network calls, API keys, or wallet signer. The [live MCP path](#run-the-live-mcp-identity-check) fetches the Canonical Mint and token security and holder metrics from CoinGecko Pro. This checkout does **not** fetch live quotes or Solana RPC data, call an LLM at signing time, sign or broadcast transactions, or write Squads proposals. No verdict here authorizes signing a real transaction.
+> **Current status: offline replay and opt-in live checks.** The demos run end to end against local synthetic fixtures (`fixtures/replay.json`) with no network calls, API keys, or wallet signer. The [live MCP path](#run-the-live-mcp-check) reads Canonical Mint and token security and holder metrics from CoinGecko Pro, and can also gather a live Quote, valuation, and program evidence with Jupiter and CoinGecko. This checkout does **not** fetch Solana RPC data, call an LLM at signing time, sign or broadcast transactions, or write Squads proposals. No verdict here authorizes signing a real transaction.
 
 ## Quickstart (offline replay)
 
@@ -34,7 +34,7 @@ npm run agent-kit:demo
 | Area | Observed in this checkout (offline replay) | Not live / not implemented yet |
 | --- | --- | --- |
 | Policy engine | 13 deterministic rules (`R-IDENTITY`, `R-PRICE`, `R-LIQUIDITY`, `R-SIZE`, `R-AGE`, `R-MINT-AUTHORITY`, `R-FREEZE-AUTHORITY`, `R-HONEYPOT`, `R-TRUST`, `R-HOLDERS`, `R-DEVELOPER`, `R-TRADE-CAP`, `R-PROGRAMS`) and explicit revision approval (`src/policy.ts`, `src/evaluate.ts`) | `R-TRADERS`, `R-DAILY-CAP`, `R-SIMULATION`, `D-ALTERNATIVE`, live LLM policy compiler, persistent policy store, operator auth |
-| Market & chain data | Local synthetic fixtures and opt-in live CoinGecko Pro identity Evidence | Other live CoinGecko Evidence, Jupiter quotes, and Solana RPC calls |
+| Market & chain data | Local synthetic fixtures; opt-in live CoinGecko Pro identity and price Evidence and Jupiter Quote and program IDs | Other live CoinGecko Evidence and Solana RPC calls |
 | Developer surfaces | Stdio MCP `evaluate` tool (`npm run mcp:server`, `npm run mcp:demo`) and Solana Agent Kit `firewall_trade` plugin (`npm run agent-kit:demo`) sharing one evaluator | Production transport hardening, persistent decision audit log (`D-AUDIT`) |
 | Signing & escalation | `block` and `escalate` refuse progression; `allow` returns a structured decision only; replay wallet/RPC stubs throw if touched | Real wallet signing, swap broadcasting, Squads multisig proposal drafting (`D-REVIEW`) |
 
@@ -123,7 +123,7 @@ npm run mcp:server
 
 **O-07 test-only stand-ins:** Node.js 24.22.3 with `@modelcontextprotocol/sdk@1.32.2` and `zod@3.25.76`; stdio JSON-RPC transport; `structuredContent` plus JSON text `content` for decisions and `{ error: { code, message } }` with `isError: true` for validation or missing-fixture errors; local JSON replay bundle at `fixtures/replay.json`; no decision log persistence. This does not settle production transport, SDK version pinning, fixture storage, or audit persistence (O-07).
 
-## Run the live MCP identity check
+## Run the live MCP check
 
 With `API_COINGECKO` already set in the environment, configure your MCP client to launch:
 
@@ -133,7 +133,11 @@ node src/mcp-server.ts --live --policy path/to/reviewed-policy.json
 
 Pass a standalone policy JSON object in the same shape as the `policy` object in [the replay bundle](fixtures/replay.json), including the current schema's `scope.mode: "synthetic"`. Selecting the file at startup approves that exact revision for this read-only check. The Trade Intent must match its network and `walletRef`, and its input and output Mints must be valid Solana addresses.
 
-The `evaluate` tool looks up the Canonical Mint via CoinGecko Pro `/coins/{id}` and cites `platforms.solana`. If the Approved Policy includes a token security, trust, holder concentration, or developer holding rule, the tool also fetches the output Mint's [CoinGecko token info](https://docs.coingecko.com/reference/token-info-contract-address), even without a CoinGecko ID. A confirmed Mint mismatch or a failed token rule blocks. Otherwise the verdict escalates because there is no unsigned Swap Candidate. Rules not yet wired to live sources report unavailable Evidence.
+The `evaluate` tool looks up the Canonical Mint via CoinGecko Pro `/coins/{id}` and cites `platforms.solana`. Without a CoinGecko ID, identity is unavailable and the identity request is skipped. If the Approved Policy includes a token security, trust, holder concentration, or developer holding rule, the tool also fetches the output Mint's [CoinGecko token info](https://docs.coingecko.com/reference/token-info-contract-address), even without a CoinGecko ID. A confirmed Mint mismatch or a failed token rule blocks. Without a Jupiter taker configured, there is no unsigned Swap Candidate, so a non-blocked Trade Intent escalates. Rules not yet wired to live sources report unavailable Evidence.
+
+Set `JUPITER_TAKER_PUBLIC_KEY` to a Solana demo **public key** to also gather live `R-PRICE`, `R-PROGRAMS`, and `R-TRADE-CAP` Evidence. No private key or signing is used. Jupiter Swap V2 Build supplies the Quote and the top-level program IDs of its unsigned instructions; this is not a simulation or a check of runtime inner instructions. Leave `JUPITER_API_KEY` unset for keyless access and keep evaluations within Jupiter's 0.5 requests/second keyless limit. An optional Jupiter API key is sent in a request header only.
+
+CoinGecko Pro's onchain simple token price supplies both Mints' USD prices; CoinGecko token metadata supplies their decimals. The input principal is valued in micro-USD, rounded up and excluding fees. The Quote's implied USD price per output token uses the input valuation before rounding and the quoted output amount. The Quote and Reference Price report positive integer micro-USD per output token alongside exact fractions in the same unit. The rule compares the exact fractions, not the rounded values. The price feed supplies no documented price-update timestamp, so the read-only checks use retrieval time rather than substituting the last trade time. These are not live signing decisions (O-02, O-03, O-05).
 
 The optional provider smoke test is separate from `npm test`: with a CoinGecko Pro key already configured, run `ATF_LIVE_IDENTITY_SMOKE=1 node --test test/live-identity.smoke.ts`.
 

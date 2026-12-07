@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { createCoinGeckoClient } from "../src/coingecko.ts";
 import { createOfflineEvaluator, type TradeIntent } from "../src/evaluate.ts";
-import { gatherEvidence } from "../src/gather-evidence.ts";
+import { gatherEvidence, type EvidenceClients } from "../src/gather-evidence.ts";
 import { createOfflinePolicyLifecycle } from "../src/policy.ts";
 
 const listedMint = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
@@ -71,10 +71,12 @@ function metadata(tokenAddress: string, field: string) {
     provenance: "live",
   };
 }
-function gather(trade: TradeIntent, tokenFetch: typeof globalThis.fetch) {
+function gather(trade: TradeIntent, tokenFetch: typeof globalThis.fetch, {
+  market, approved = policy,
+}: { market?: EvidenceClients["market"]; approved?: typeof policy } = {}) {
   const fetch: typeof globalThis.fetch = async (url, init) =>
     String(url).endsWith("/coins/bonk") ? Response.json({ platforms: { solana: listedMint } }) : tokenFetch(url, init);
-  return gatherEvidence(trade, policy, { coinGecko: createCoinGeckoClient({ fetch, clock, env }), clock });
+  return gatherEvidence(trade, approved, { coinGecko: createCoinGeckoClient({ fetch, clock, env }), clock, market });
 }
 function observations(snapshot: Awaited<ReturnType<typeof gather>>) {
   const [honeypot, mint, freeze, score, holders, developer] = fields;
@@ -132,6 +134,44 @@ test("R-MINT-AUTHORITY: a confirmed active authority blocks despite a passing tr
   assert.equal(decision.verdict, "block");
   assert.equal(decision.ruleResults.find((r) => r.ruleId === "R-MINT-AUTHORITY")?.status, "fail");
   assert.equal(decision.ruleResults.find((r) => r.ruleId === "R-TRUST")?.status, "pass");
+});
+
+test("D-GATE: live token rules apply alongside passing market rules for a Jupiter Swap Candidate", async () => {
+  const allowedProgram = "11111111111111111111111111111111";
+  const approved = lifecycle.approve(lifecycle.review({
+    ...policy,
+    revision: "fixture-live-token-info-with-market",
+    rules: [
+      ...policy.rules,
+      { id: "R-PRICE", maxDeviationBps: 0, ...required },
+      { id: "R-PROGRAMS", allowedProgramIds: [allowedProgram], ...required },
+      { id: "R-TRADE-CAP", maxSpendMicroUsd: 1_000_000, ...required },
+    ],
+  }));
+  const observed = <T>(value: T) => ({ status: "observed", value, retrievedAt: time } as const);
+  const market: NonNullable<EvidenceClients["market"]> = {
+    jupiter: {
+      build: async () => ({
+        quote: observed(listed.amount.value),
+        instructions: observed({ candidateRef: "fixture-jupiter-candidate", programIds: [allowedProgram] }),
+      }),
+    },
+    pricing: {
+      getPrices: async (mints) => new Map(mints.map((mint) => [mint, observed("1")])),
+      getDecimals: async (mints) => new Map(mints.map((mint) => [mint, observed(6)])),
+    },
+  };
+  for (const [is_honeypot, status, verdict] of [
+    [false, "pass", "allow"], [true, "fail", "block"], ["unknown", "unknown", "escalate"],
+  ] as const) {
+    const snapshot = await gather(listed, async () => tokenResponse({ ...listedAttributes, is_honeypot }), { approved, market });
+    const decision = createOfflineEvaluator(snapshot)(listed, approved);
+    assert.equal(snapshot.candidate.source.provider, "Jupiter");
+    assert.equal(decision.verdict, verdict);
+    for (const result of decision.ruleResults) {
+      assert.equal(result.status, result.ruleId === "R-HONEYPOT" ? status : "pass", result.ruleId);
+    }
+  }
 });
 
 function expectUnavailable(snapshot: Awaited<ReturnType<typeof gather>>, reason: string) {
