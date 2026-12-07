@@ -8,6 +8,6 @@ See [spec](../spec.md) → Evidence mapping.
 
 **Status:** ready-for-agent
 
-- [ ] Each observation lists the wallet, realized PnL in USD, buy and sell counts, and average buy and sell prices, with its locator and retrieval time.
-- [ ] The 404 for tokens without trader data, and any other failure, appears as unavailable informational Evidence and never changes the verdict.
-- [ ] A test proves that the same snapshot gives the same verdict with and without trader observations.
+- [x] Each observation lists the wallet, realized PnL in USD, buy and sell counts, and average buy and sell prices, with its locator and retrieval time.
+- [x] The 404 for tokens without trader data, and any other failure, appears as unavailable informational Evidence and never changes the verdict.
+- [x] A test proves that the same snapshot gives the same verdict with and without trader observations.

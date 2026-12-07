@@ -26,6 +26,7 @@ export const evaluateOutputSchema = z.object({
   evaluatedAt: z.string(),
   verdict: z.enum(["allow", "block", "escalate"]),
   ruleResults: z.array(ruleResultSchema),
+  traderObservations: z.record(z.string(), z.unknown()).optional(),
 });
 
 const evaluateInputJsonSchema = {
@@ -66,6 +67,10 @@ const evaluateOutputJsonSchema = {
     candidateRef: { type: "string" },
     evaluatedAt: { type: "string" },
     verdict: { type: "string", enum: ["allow", "block", "escalate"] },
+    traderObservations: {
+      type: "object",
+      description: "Informational CoinGecko top-trader Evidence. Not used to determine the verdict.",
+    },
     ruleResults: {
       type: "array",
       items: {
@@ -116,8 +121,8 @@ export function createFirewallMcpServer(options: LoadedReplayBundle | LiveOption
         title: "Evaluate Solana Swap Intent",
         description: live
           ? options.clients.market
-            ? "Evaluates a proposed Solana swap Trade Intent using live CoinGecko and Jupiter Evidence. No signing or transaction submission."
-            : "Evaluates a proposed Solana swap Trade Intent using live CoinGecko identity Evidence. Identity mismatches block; otherwise the identity-only check escalates. No signing or transaction submission."
+            ? "Evaluates a proposed Solana swap Trade Intent using live CoinGecko and Jupiter Evidence. Includes informational top-trader Evidence. No signing or transaction submission."
+            : "Evaluates a proposed Solana swap Trade Intent using live CoinGecko identity Evidence. Identity mismatches block; otherwise the identity-only check escalates. Includes informational top-trader Evidence. No signing or transaction submission."
           : "Evaluates a proposed Solana swap TradeIntent against the operator-approved policy using offline recorded fixtures. Returns a structured allow, block, or escalate decision. Offline replay only: no live API calls, no signing, and no transaction submission.",
         inputSchema: evaluateInputJsonSchema,
         outputSchema: evaluateOutputJsonSchema,

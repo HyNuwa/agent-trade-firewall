@@ -72,11 +72,22 @@ function metadata(tokenAddress: string, field: string) {
   };
 }
 function gather(trade: TradeIntent, tokenFetch: typeof globalThis.fetch, {
-  market, approved = policy,
-}: { market?: EvidenceClients["market"]; approved?: typeof policy } = {}) {
-  const fetch: typeof globalThis.fetch = async (url, init) =>
-    String(url).endsWith("/coins/bonk") ? Response.json({ platforms: { solana: listedMint } }) : tokenFetch(url, init);
-  return gatherEvidence(trade, approved, { coinGecko: createCoinGeckoClient({ fetch, clock, env }), clock, market });
+  market, approved = policy, gatherClock = clock, traderFetch = async () => new Response(null, { status: 404 }),
+}: {
+  market?: EvidenceClients["market"];
+  approved?: typeof policy;
+  gatherClock?: typeof clock;
+  traderFetch?: typeof globalThis.fetch;
+} = {}) {
+  const fetch: typeof globalThis.fetch = async (url, init) => {
+    const { pathname } = new URL(String(url));
+    if (pathname.endsWith("/coins/bonk")) return Response.json({ platforms: { solana: listedMint } });
+    if (pathname.endsWith("/top_traders")) return traderFetch(url, init);
+    return tokenFetch(url, init);
+  };
+  return gatherEvidence(trade, approved, {
+    coinGecko: createCoinGeckoClient({ fetch, clock: gatherClock, env }), clock: gatherClock, market,
+  });
 }
 function observations(snapshot: Awaited<ReturnType<typeof gather>>) {
   const [honeypot, mint, freeze, score, holders, developer] = fields;
@@ -186,6 +197,26 @@ function expectUnavailable(snapshot: Awaited<ReturnType<typeof gather>>, reason:
     assert.deepEqual(result.observations, [expected[i]]);
   }
 }
+
+test("R-HONEYPOT / R-TRADERS: token info sets the evaluation time, but later trader info does not", async () => {
+  const token = Promise.withResolvers<Response>();
+  const traders = Promise.withResolvers<Response>();
+  let now = clock();
+  const pending = gather(listed, () => token.promise, { gatherClock: () => now, traderFetch: () => traders.promise });
+  await setImmediate();
+  now = new Date(now.getTime() + 1);
+  const tokenTime = now.toISOString();
+  token.resolve(tokenResponse(listedAttributes));
+  await setImmediate();
+  now = new Date(now.getTime() + required.maxEvidenceAgeMs + 1);
+  traders.resolve(new Response(null, { status: 404 }));
+  const snapshot = await pending;
+  const decision = createOfflineEvaluator(snapshot)(listed, policy);
+  assert.equal(decision.evaluatedAt, tokenTime);
+  assert.equal(decision.ruleResults[1].status, "pass");
+  assert.equal(decision.traderObservations?.status, "unavailable");
+  assert.equal(decision.traderObservations.timestamp.value, now.toISOString());
+});
 
 for (const [failure, response, reason] of [
   ["HTTP 404", () => new Response("not found", { status: 404 }), "CoinGecko returned HTTP 404."],

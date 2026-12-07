@@ -38,8 +38,14 @@ const identityMetadata = {
   provenance: "live",
 };
 
+function identityFetch(fetch: typeof globalThis.fetch): typeof globalThis.fetch {
+  return (url, init) => new URL(String(url)).pathname.includes("/coins/")
+    ? fetch(url, init)
+    : Promise.resolve(new Response(null, { status: 404 }));
+}
+
 function gather(fetch: typeof globalThis.fetch, tradeIntent = intent) {
-  return gatherEvidence(tradeIntent, policy, { coinGecko: createCoinGeckoClient({ fetch, clock, env }), clock });
+  return gatherEvidence(tradeIntent, policy, { coinGecko: createCoinGeckoClient({ fetch: identityFetch(fetch), clock, env }), clock });
 }
 
 async function withLiveMcp<T>(fetch: typeof globalThis.fetch, run: (client: Client) => Promise<T>): Promise<T> {
@@ -65,14 +71,14 @@ test("R-IDENTITY: gatherer uses injected Pro fetch and retrieval clock, without 
   const coinGecko = createCoinGeckoClient({
     env,
     clock: testClock,
-    fetch: async (url, init) => {
+    fetch: identityFetch(async (url, init) => {
       requests++;
       assert.equal(String(url), "https://pro-api.coingecko.com/api/v3/coins/listed%2Btoken");
       assert.equal(new Headers(init?.headers).get("x-cg-pro-api-key"), env.API_COINGECKO);
       assert.ok(init?.signal);
       time = new Date(retrievedAt);
       return canonicalResponse();
-    },
+    }),
   });
   const namedIntent = { ...intent, outputAsset: { coinGeckoId: id } };
   for (let i = 0; i < 2; i++) {
@@ -222,7 +228,7 @@ for (const [failure, response, reason] of [
   });
 }
 
-test("R-IDENTITY: no CoinGecko ID in intent is unavailable Evidence and makes no request", async () => {
+test("R-IDENTITY: no CoinGecko ID in intent is unavailable Evidence and makes no identity request", async () => {
   const unnamed = { ...intent, outputAsset: {} };
   let calls = 0;
   const snapshot = await gather(async () => {
