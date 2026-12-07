@@ -21,7 +21,12 @@ const intent: TradeIntent = {
   amount: { value: "25000000", unit: "atomic" },
   outputAsset: { coinGeckoId: "bonk" },
 };
-const policy = loadReplayBundle().policy;
+const { policy: replayPolicy } = loadReplayBundle();
+const lifecycle = createOfflinePolicyLifecycle();
+const policy = lifecycle.approve(lifecycle.review({
+  ...replayPolicy,
+  rules: replayPolicy.rules.filter(({ id }) => id !== "R-HONEYPOT"),
+}));
 const env = { API_COINGECKO: "fixture-not-a-real-api-key" };
 const retrievedAt = "2026-12-05T12:00:01.000Z";
 const clock = () => new Date(retrievedAt);

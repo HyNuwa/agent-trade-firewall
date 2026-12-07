@@ -8,6 +8,10 @@ export type EvidenceClients = {
   clock: () => Date;
 };
 
+const tokenInfoRuleIds = new Set([
+  "R-HONEYPOT", "R-MINT-AUTHORITY", "R-FREEZE-AUTHORITY", "R-TRUST", "R-HOLDERS", "R-DEVELOPER",
+]);
+
 export async function gatherEvidence(
   intent: TradeIntent,
   policy: ApprovedPolicy,
@@ -24,7 +28,10 @@ export async function gatherEvidence(
   if (coinGeckoId && (!coinGeckoId.isWellFormed() || coinGeckoId === "." || coinGeckoId === "..")) {
     throw new TypeError("Live Trade Intent requires a valid CoinGecko ID when one is supplied.");
   }
-  const identity = coinGeckoId ? await coinGecko.getCanonicalMint(coinGeckoId) : undefined;
+  const [identity, tokenInfo] = await Promise.all([
+    coinGeckoId ? coinGecko.getCanonicalMint(coinGeckoId) : undefined,
+    approved.rules.some(({ id }) => tokenInfoRuleIds.has(id)) ? coinGecko.getTokenInfo(intent.outputMint) : undefined,
+  ]);
   const evaluatedAt = clock().toISOString();
   return {
     evaluatedAt,
@@ -47,8 +54,9 @@ export async function gatherEvidence(
       status: "unavailable",
       reason: "no CoinGecko ID in intent",
     },
-    unavailableRuleEvidence: Object.fromEntries(
-      approved.rules.slice(1).map(({ id }) => [id, "not gathered yet"]),
-    ),
+    ...tokenInfo,
+    unavailableRuleEvidence: Object.fromEntries(approved.rules.slice(1)
+      .filter(({ id }) => !tokenInfoRuleIds.has(id))
+      .map(({ id }) => [id, "not gathered yet"])),
   };
 }

@@ -2,7 +2,7 @@
 
 Agent Trade Firewall is a planned pre-signing policy gate for AI agents that propose Solana swaps. The agent proposes a trade; deterministic rules evaluate the quote, token, route, and transaction against an operator-approved policy. The decision explains whether the candidate may proceed, must stop, or needs human review.
 
-> **Current status: offline replay and opt-in live identity checks.** The demos run end to end against local synthetic fixtures (`fixtures/replay.json`) with no network calls, API keys, or wallet signer. The [live MCP path](#run-the-live-mcp-identity-check) fetches only the Canonical Mint from CoinGecko Pro. This checkout does **not** fetch live quotes or Solana RPC data, call an LLM at signing time, sign or broadcast transactions, or write Squads proposals. No verdict here authorizes signing a real transaction.
+> **Current status: offline replay and opt-in live token checks.** The demos run end to end against local synthetic fixtures (`fixtures/replay.json`) with no network calls, API keys, or wallet signer. The [live MCP path](#run-the-live-mcp-identity-check) fetches the Canonical Mint and token security and holder metrics from CoinGecko Pro. This checkout does **not** fetch live quotes or Solana RPC data, call an LLM at signing time, sign or broadcast transactions, or write Squads proposals. No verdict here authorizes signing a real transaction.
 
 ## Quickstart (offline replay)
 
@@ -133,7 +133,7 @@ node src/mcp-server.ts --live --policy path/to/reviewed-policy.json
 
 Pass a standalone policy JSON object in the same shape as the `policy` object in [the replay bundle](fixtures/replay.json), including the current schema's `scope.mode: "synthetic"`. Selecting the file at startup approves that exact revision for this read-only check. The Trade Intent must match its network and `walletRef`, and its input and output Mints must be valid Solana addresses.
 
-The `evaluate` tool cites CoinGecko Pro `/coins/{id}` and `platforms.solana`. A confirmed Mint mismatch blocks. Otherwise the verdict escalates: other configured rules have unavailable Evidence (`not gathered yet`), and there is no unsigned Swap Candidate. Without a CoinGecko ID, identity is unavailable and no request is sent.
+The `evaluate` tool looks up the Canonical Mint via CoinGecko Pro `/coins/{id}` and cites `platforms.solana`. If the Approved Policy includes a token security, trust, holder concentration, or developer holding rule, the tool also fetches the output Mint's [CoinGecko token info](https://docs.coingecko.com/reference/token-info-contract-address), even without a CoinGecko ID. A confirmed Mint mismatch or a failed token rule blocks. Otherwise the verdict escalates because there is no unsigned Swap Candidate. Rules not yet wired to live sources report unavailable Evidence.
 
 The optional provider smoke test is separate from `npm test`: with a CoinGecko Pro key already configured, run `ATF_LIVE_IDENTITY_SMOKE=1 node --test test/live-identity.smoke.ts`.
 

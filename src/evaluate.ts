@@ -111,10 +111,10 @@ type ProgramEvidence = {
 );
 
 type TokenSubject = { network: "solana"; tokenAddress: string };
-type Observation<Value> = {
+type Observation<Value, Details = unknown> = {
   provenance: EvidenceProvenance;
   timestamp: EvidenceTimestamp<"fixture-retrieved-at">;
-} & ({ status: "observed"; value: Value } | { status: "unavailable"; reason: string });
+} & (({ status: "observed"; value: Value } & Details) | { status: "unavailable"; reason: string });
 
 type TokenCreationEvidence = Observation<string> & {
   subject: TokenSubject;
@@ -146,12 +146,12 @@ const tokenMetricFields = {
 } as const satisfies Record<TokenMetricRule["id"], string>;
 type TokenMetricField = typeof tokenMetricFields[TokenMetricRule["id"]];
 type TokenMetricEvidence<Field extends TokenMetricField = TokenMetricField> = Field extends TokenMetricField
-  ? CoinGeckoTokenInfo<Field> & Observation<number> & (
+  ? CoinGeckoTokenInfo<Field> & Observation<number,
     Field extends "gt_score" ? { unit: "gt-score-points" }
       : { unit: "percent" } & (Field extends "holders.distribution_percentage.top_10"
         ? { providerUpdatedAt?: { value: string; meaning: "provider-holders-updated-at" } }
         : {})
-  )
+  >
   : never;
 
 export type EvidenceSnapshot = {
@@ -603,6 +603,10 @@ function fixtureObservationIssue(evidence: Observation<unknown>, evaluationTime:
   if (evidence.provenance !== "synthetic" || evidence.timestamp?.meaning !== "fixture-retrieved-at") {
     return "The observation lacks synthetic provenance or retrieval time metadata.";
   }
+  return retrievalIssue(evidence, evaluationTime, maxAgeMs);
+}
+
+function retrievalIssue(evidence: Observation<unknown>, evaluationTime: number, maxAgeMs: number): string | undefined {
   if (!hasText(evidence.timestamp.value) || !isFresh(evidence.timestamp.value, evaluationTime, maxAgeMs)) {
     return "The observation has an invalid, future, or stale retrieval time.";
   }
@@ -681,7 +685,14 @@ function tokenInfoIssue(
     evidence.source.locator !== `/onchain/networks/solana/tokens/${encodeURIComponent(candidate.value)}/info`) {
     return "The observation does not match the candidate Mint and CoinGecko token info field.";
   }
-  return fixtureObservationIssue(evidence, parseTimestamp(evaluatedAt), maxAgeMs);
+  if (evidence.provenance === "synthetic") {
+    return fixtureObservationIssue(evidence, parseTimestamp(evaluatedAt), maxAgeMs);
+  }
+  if ((evidence.provenance !== "live" && evidence.provenance !== "recorded") ||
+    evidence.timestamp?.meaning !== "retrieved-at") {
+    return "The observation lacks live or recorded provenance with retrieval time metadata.";
+  }
+  return retrievalIssue(evidence, parseTimestamp(evaluatedAt), maxAgeMs);
 }
 
 function securityResult(snapshot: EvidenceSnapshot, intent: TradeIntent, rule: SecurityRule): TokenRuleResult {
@@ -697,7 +708,7 @@ function securityResult(snapshot: EvidenceSnapshot, intent: TradeIntent, rule: S
     return unknown(`The ${field} observation is not an explicit positive or negative signal.`);
   }
   return tokenRuleOutcome(rule.id, evidence.value,
-    `CoinGecko ${field} for candidate Mint ${candidate.value} is ${evidence.value ? "confirmed positive" : "confirmed negative"} in the synthetic observation.`,
+    `CoinGecko ${field} for candidate Mint ${candidate.value} is ${evidence.value ? "confirmed positive" : "confirmed negative"} in the ${evidence.provenance} observation.`,
     observations);
 }
 
