@@ -133,7 +133,9 @@ node src/mcp-server.ts --live --policy path/to/reviewed-policy.json
 
 Pass a standalone policy JSON object in the same shape as the `policy` object in [the replay bundle](fixtures/replay.json), including the current schema's `scope.mode: "synthetic"`. Selecting the file at startup approves that exact revision for this read-only check. The Trade Intent must match its network and `walletRef`, and its input and output Mints must be valid Solana addresses.
 
-The `evaluate` tool cites CoinGecko Pro `/coins/{id}` and `platforms.solana`. A confirmed Mint mismatch blocks. Otherwise the verdict escalates: other configured rules have unavailable Evidence (`not gathered yet`), and there is no unsigned Swap Candidate. Without a CoinGecko ID, identity is unavailable and no request is sent.
+The `evaluate` tool cites CoinGecko Pro `/coins/{id}` and `platforms.solana`. A confirmed Mint mismatch blocks. Otherwise the verdict escalates: other configured rules have unavailable Evidence (`not gathered yet`), and there is no unsigned Swap Candidate. Without a CoinGecko ID, identity is unavailable and no identity request is sent.
+
+The tool also queries CoinGecko's Solana `top_traders` endpoint for the output Mint, even without a CoinGecko ID. The Decision's `traderObservations` shows the ranked sample with its source and retrieval time, or an unavailable reason if the sample cannot be read. It is informational only and never changes the verdict.
 
 The optional provider smoke test is separate from `npm test`: with a CoinGecko Pro key already configured, run `ATF_LIVE_IDENTITY_SMOKE=1 node --test test/live-identity.smoke.ts`.
 

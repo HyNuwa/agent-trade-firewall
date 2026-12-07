@@ -24,7 +24,10 @@ export async function gatherEvidence(
   if (coinGeckoId && (!coinGeckoId.isWellFormed() || coinGeckoId === "." || coinGeckoId === "..")) {
     throw new TypeError("Live Trade Intent requires a valid CoinGecko ID when one is supplied.");
   }
-  const identity = coinGeckoId ? await coinGecko.getCanonicalMint(coinGeckoId) : undefined;
+  const [identity, traderObservations] = await Promise.all([
+    coinGeckoId ? coinGecko.getCanonicalMint(coinGeckoId) : undefined,
+    coinGecko.getTopTraders(intent.outputMint),
+  ]);
   const evaluatedAt = clock().toISOString();
   return {
     evaluatedAt,
@@ -50,5 +53,6 @@ export async function gatherEvidence(
     unavailableRuleEvidence: Object.fromEntries(
       approved.rules.slice(1).map(({ id }) => [id, "not gathered yet"]),
     ),
+    traderObservations,
   };
 }
