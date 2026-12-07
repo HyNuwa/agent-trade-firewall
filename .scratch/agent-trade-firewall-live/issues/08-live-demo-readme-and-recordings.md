@@ -13,8 +13,10 @@ See [spec](../spec.md) → Demo.
 
 **Status:** ready-for-agent
 
-- [ ] The look-alike Mint comes from a CoinGecko onchain pool search and is confirmed real, with the BONK symbol. The README calls it a look-alike and does not accuse it of fraud.
-- [ ] Every Evidence line in the demo output shows its provenance (`live` or `recorded`) and attributes CoinGecko.
-- [ ] Committed recordings let `npm run demo` reproduce all three verdicts offline, and the key scan from ticket 03 passes.
-- [ ] The README has accurate "How CoinGecko API is used" and "How Solana is used" sections, the live and recorded run commands, and an implemented-versus-not-live table updated to what actually runs.
-- [ ] `.env.example` lists `API_COINGECKO` and `JUPITER_API_KEY` with empty values, plus the demo public key variable.
+- [x] The look-alike Mint comes from a CoinGecko onchain pool search and is confirmed real, with the BONK symbol. The README calls it a look-alike and does not accuse it of fraud.
+- [x] Every Evidence line in the demo output shows its provenance (`live` or `recorded`) and attributes CoinGecko.
+- [x] Committed recordings let `npm run demo` reproduce all three verdicts offline, and the key scan from ticket 03 passes.
+- [x] The README has accurate "How CoinGecko API is used" and "How Solana is used" sections, the live and recorded run commands, and an implemented-versus-not-live table updated to what actually runs.
+- [x] `.env.example` lists `API_COINGECKO` and `JUPITER_API_KEY` with empty values, plus the demo public key variable.
+
+`D-DEMO` / `D-REPLAY`: the committed capture uses public CoinGecko/GeckoTerminal and Jupiter responses from 2026-12-07 UTC. The Pro megafilter flow is tested with injected responses, not live credentials.

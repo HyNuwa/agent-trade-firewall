@@ -2,25 +2,27 @@
 
 Agent Trade Firewall is a planned pre-signing policy gate for AI agents that propose Solana swaps. The agent proposes a trade; deterministic rules evaluate the quote, token, route, and transaction against an operator-approved policy. The decision explains whether the candidate may proceed, must stop, or needs human review.
 
-> **Current status: offline replay and opt-in live checks.** The demos run end to end against local synthetic fixtures (`fixtures/replay.json`) with no network calls, API keys, or wallet signer. The [live MCP path](#run-the-live-mcp-check) reads Canonical Mint and token security and holder metrics from CoinGecko Pro, and can also gather a live Quote, valuation, and program evidence with Jupiter and CoinGecko. This checkout does **not** fetch Solana RPC data, call an LLM at signing time, sign or broadcast transactions, or write Squads proposals. No verdict here authorizes signing a real transaction.
+> **Current status: recorded provider demo and opt-in live checks.** The prompt-injection demo replays real CoinGecko and Jupiter responses without a network connection or API keys. The [live MCP path](#run-the-live-mcp-check) gathers Evidence for a proposed Solana swap. Neither path connects a signer, broadcasts a transaction, calls Solana RPC, or writes a Squads proposal.
 
-## Quickstart (offline replay)
+## Quickstart (recorded demo)
 
-Use Node.js 24.22.3 (see [`.nvmrc`](.nvmrc)). No API keys, wallet, or `.env` file are required. Installing dependencies uses the npm registry; every command below runs strictly offline against local synthetic fixtures.
+Use Node.js 24.22.3 (see [`.nvmrc`](.nvmrc)). Dependency installation uses the npm registry; the default demo itself needs no network, keys, or wallet.
 
 ```sh
-npm install --ignore-scripts --no-audit --no-fund
+npm ci --ignore-scripts --no-audit --no-fund
 npm run demo
 ```
 
-`npm run demo` spawns the stdio MCP server ([`src/mcp-server.ts`](src/mcp-server.ts)) against [`fixtures/replay.json`](fixtures/replay.json), approves policy revision `replay-policy-v1` independently of agent prose, and replays four steps:
+`npm run demo` calls the same MCP `evaluate` tool over an in-memory transport and approves `provider-demo-v1` independently of the illustrative prompt:
 
-1. **Untrusted override rejected (`VALIDATION_ERROR`):** a prompt-injected agent passes extra `override` and `policy` fields to `evaluate`; the boundary rejects the tampered payload before evaluation and leaves `replay-policy-v1` unchanged.
-2. **Look-alike token blocked (`BLOCK`):** the agent retries with a valid `TradeIntent` for `fixture-lookalike-token`; deterministic rules hard-block on `R-IDENTITY` (candidate mint `fixture-fake-lookalike-mint` vs. synthetic CoinGecko canonical mint `fixture-canonical-mint`) and `R-TRADE-CAP` ($35 vs. $30 cap) while retaining passing rules (`R-PRICE`, `R-HONEYPOT`, `R-PROGRAMS`) with cited evidence.
-3. **Missing signal escalated (`ESCALATE`):** an omitted `is_honeypot` observation keeps `R-HONEYPOT` `unknown` and withholds automatic progression.
-4. **Healthy swap allowed in replay (`ALLOW`):** all five required rules pass with fresh synthetic observations (offline replay only — no signing or execution).
+1. **Override rejected:** MCP rejects untrusted `override` and `policy` arguments with `VALIDATION_ERROR` before evaluating the request.
+2. **BONK look-alike blocked:** CoinGecko's onchain GeckoTerminal pool search returned the symbol `BONK` for `CK6JS9WUaqo1UTotacuuXB4y3X4QGoHUWktMkgVGY3C6`. This is a look-alike, not an accusation of fraud. `R-IDENTITY` blocks because CoinGecko's Canonical Mint for `bonk` is `DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263`. No Jupiter candidate is requested for this identity check.
+3. **New pump.fun pool escalated:** the capture selected a pool about 95 seconds after its reported creation. That is **pool** age, not a claim about Mint creation. The Trade Intent has no verified CoinGecko ID, so `R-IDENTITY` is unknown; the demo does not request a Jupiter candidate for it.
+4. **Small USDC swap allowed by this demo policy:** a real unsigned Jupiter candidate for 0.001 SOL into listed Solana USDC passed Canonical Mint, 5% Quote deviation, and $2 input principal cap checks. This does not authorize signing or attest to token safety or route liquidity.
 
-Pass `--json` with `--silent` for machine-readable JSON on stdout (`npm run --silent demo -- --json`). To verify the full offline suite and both developer surfaces:
+The [committed recordings](fixtures/recordings/demo) were captured **2026-12-07 UTC** from CoinGecko public REST, CoinGecko's public GeckoTerminal onchain API, and keyless Jupiter Swap V2 Build. The public capture uses GeckoTerminal's Solana new-pools feed filtered to pump.fun, not the Pro megafilter. It serves the original responses at their original retrieval and evaluation times. Public top-trader requests returned HTTP 401 and are shown as unavailable, not zero. The demo labels Evidence as `recorded` or `live`; the older synthetic storyline is available separately with `npm run demo -- --synthetic`.
+
+`npm run --silent demo -- --json` returns machine-readable output. To verify the offline suite and both developer surfaces:
 
 ```sh
 npm test
@@ -29,12 +31,36 @@ npm run mcp:demo
 npm run agent-kit:demo
 ```
 
+## Run or record the live demo
+
+Set `API_COINGECKO` to a CoinGecko Pro key with megafilter access and `JUPITER_TAKER_PUBLIC_KEY` to a Solana **public key** in your environment. `JUPITER_API_KEY` is optional. See [`.env.example`](.env.example); the CLI does not load an env file automatically. Do not use a private key or seed phrase. No CoinGecko Pro key was available to verify the Pro command against the real service; its request and replay flow are covered with injected responses.
+
+```sh
+npm run demo -- --live
+npm run demo -- --live --record ./demo-capture
+npm run demo -- --replay ./demo-capture
+```
+
+Pro mode selects a pump.fun pool at run time from the CoinGecko onchain megafilter sorted by pool creation time, requiring the pool to be less than 30 minutes old. If discovery or the required data for the BONK/USDC checks is unavailable, the demo labels the reason and shows the committed recording as a separate offline example. A replay `ALLOW` is not a replacement for a live decision. Use a separate capture directory: `--record` writes one provider-response file per completed scenario, and an interrupted or unavailable discovery may leave an incomplete capture.
+
+To reproduce the keyless capture method, set the same public taker variable and use `npm run demo -- --public --record ./public-demo-capture`. Public endpoint coverage and rate limits differ from Pro; current market conditions can change verdicts in both live modes.
+
+## How CoinGecko API is used
+
+- `/coins/{id}` provides `platforms.solana` for Canonical Mint checks. Onchain token prices and token decimals provide the USD Reference Price and input valuation.
+- The Pro megafilter discovers recently created pump.fun pools; it is not used as proof of token age or safety. The recorded public demo also cites the GeckoTerminal BONK pool search.
+- With a policy that enables the corresponding rules, live MCP gathers token security, trust and holder metrics from onchain token info, and reserve and creation observations from the output Mint's routed pools. Top-trader data is informational only.
+
+## How Solana is used
+
+The demo compares actual Solana Mint addresses and uses Jupiter Swap V2 Build to obtain a Quote and unsigned Solana instructions for the public taker. With `R-PROGRAMS` enabled, live MCP compares top-level program IDs from those instructions against an Approved Policy's allowlist. Neither flow performs Solana RPC simulation, checks runtime inner instructions, signs, broadcasts, or sends a multisig proposal.
+
 ## Implemented vs. not live yet
 
-| Area | Observed in this checkout (offline replay) | Not live / not implemented yet |
+| Area | Implemented in this checkout | Not live / not implemented yet |
 | --- | --- | --- |
 | Policy engine | 13 deterministic rules (`R-IDENTITY`, `R-PRICE`, `R-LIQUIDITY`, `R-SIZE`, `R-AGE`, `R-MINT-AUTHORITY`, `R-FREEZE-AUTHORITY`, `R-HONEYPOT`, `R-TRUST`, `R-HOLDERS`, `R-DEVELOPER`, `R-TRADE-CAP`, `R-PROGRAMS`) and explicit revision approval (`src/policy.ts`, `src/evaluate.ts`) | `R-TRADERS`, `R-DAILY-CAP`, `R-SIMULATION`, `D-ALTERNATIVE`, live LLM policy compiler, persistent policy store, operator auth |
-| Market & chain data | Local synthetic fixtures; opt-in live CoinGecko Pro identity and price Evidence and Jupiter Quote and program IDs | Other live CoinGecko Evidence and Solana RPC calls |
+| Market & chain data | Recorded provider demo and separate synthetic fixtures; opt-in live CoinGecko identity, pricing, token security and holder metrics, routed pool reserves and creation times, and informational top-trader data; Jupiter unsigned candidate, Quote and top-level program IDs | Solana RPC, simulation, runtime inner-instruction checks |
 | Developer surfaces | Stdio MCP `evaluate` tool (`npm run mcp:server`, `npm run mcp:demo`) and Solana Agent Kit `firewall_trade` plugin (`npm run agent-kit:demo`) sharing one evaluator | Production transport hardening, persistent decision audit log (`D-AUDIT`) |
 | Signing & escalation | `block` and `escalate` refuse progression; `allow` returns a structured decision only; replay wallet/RPC stubs throw if touched | Real wallet signing, swap broadcasting, Squads multisig proposal drafting (`D-REVIEW`) |
 
@@ -133,11 +159,13 @@ node src/mcp-server.ts --live --policy path/to/reviewed-policy.json
 
 Pass a standalone policy JSON object in the same shape as the `policy` object in [the replay bundle](fixtures/replay.json), including the current schema's `scope.mode: "synthetic"`. Selecting the file at startup approves that exact revision for this read-only check. The Trade Intent must match its network and `walletRef`, and its input and output Mints must be valid Solana addresses.
 
-The `evaluate` tool looks up the Canonical Mint via CoinGecko Pro `/coins/{id}` and cites `platforms.solana`. Without a CoinGecko ID, identity is unavailable and the identity request is skipped. If the Approved Policy includes a token security, trust, holder concentration, or developer holding rule, the tool also fetches the output Mint's [CoinGecko token info](https://docs.coingecko.com/reference/token-info-contract-address), even without a CoinGecko ID. A confirmed Mint mismatch or a failed token rule blocks. Without a Jupiter taker configured, there is no unsigned Swap Candidate, so a non-blocked Trade Intent escalates. Rules not yet wired to live sources report unavailable Evidence.
+The `evaluate` tool looks up the Canonical Mint via CoinGecko Pro `/coins/{id}` and cites `platforms.solana`. Without a CoinGecko ID, identity is unavailable and the identity request is skipped. If the Approved Policy includes a token security, trust, holder concentration, or developer holding rule, the tool also fetches the output Mint's [CoinGecko token info](https://docs.coingecko.com/reference/token-info-contract-address), even without a CoinGecko ID. A confirmed Mint mismatch or a failed token rule blocks. Without a Jupiter taker configured, there is no unsigned Swap Candidate, so a non-blocked Trade Intent escalates. Rules without usable Evidence remain unknown.
 
 The tool also queries CoinGecko's Solana `top_traders` endpoint for the output Mint, even without a CoinGecko ID. The Decision's `traderObservations` shows the ranked sample with its source and retrieval time, or an unavailable reason if the sample cannot be read. It is informational only and never changes the verdict.
 
 Set `JUPITER_TAKER_PUBLIC_KEY` to a Solana demo **public key** to also gather live `R-PRICE`, `R-PROGRAMS`, and `R-TRADE-CAP` Evidence. No private key or signing is used. Jupiter Swap V2 Build supplies the Quote and the top-level program IDs of its unsigned instructions; this is not a simulation or a check of runtime inner instructions. Leave `JUPITER_API_KEY` unset for keyless access and keep evaluations within Jupiter's 0.5 requests/second keyless limit. An optional Jupiter API key is sent in a request header only.
+
+For pool liquidity, size, and pool age rules, CoinGecko's output-Mint pools query supplies reserves and creation timestamps matched to the Jupiter route's pool addresses. Missing matches or unsupported split routes do not clear the rules. Pool age does not establish token age.
 
 CoinGecko Pro's onchain simple token price supplies both Mints' USD prices; CoinGecko token metadata supplies their decimals. The input principal is valued in micro-USD, rounded up and excluding fees. The Quote's implied USD price per output token uses the input valuation before rounding and the quoted output amount. The Quote and Reference Price report positive integer micro-USD per output token alongside exact fractions in the same unit. The rule compares the exact fractions, not the rounded values. The price feed supplies no documented price-update timestamp, so the read-only checks use retrieval time rather than substituting the last trade time. These are not live signing decisions (O-02, O-03, O-05).
 
