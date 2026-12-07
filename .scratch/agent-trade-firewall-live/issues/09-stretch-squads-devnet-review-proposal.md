@@ -11,6 +11,6 @@ See [spec](../spec.md) → Stretch.
 
 **Status:** ready-for-human
 
-- [ ] Only devnet is supported. The proposer key is a devnet-only key from the environment, never committed.
-- [ ] A failed proposal write is reported separately and does not change the verdict (`D-REVIEW`).
-- [ ] Replay and tests never write a proposal.
+- [x] Only devnet is supported. The proposer key is a devnet-only key from the environment, never committed.
+- [x] A failed proposal write is reported separately and does not change the verdict (`D-REVIEW`).
+- [x] Replay and tests never write a proposal.

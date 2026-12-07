@@ -6,6 +6,7 @@ import { gatherEvidence, type EvidenceClients } from "./gather-evidence.ts";
 import { requireApprovedPolicy, type ApprovedPolicy } from "./policy.ts";
 import { evaluateReplayTrade, parseTradeIntent, type ReplayEvaluationError } from "./replay-evaluate.ts";
 import { type LoadedReplayBundle } from "./replay.ts";
+import { type ReviewProposal, type ReviewWriter } from "./squads-review.ts";
 
 const decisionModes = ["live", "recorded", "offline-synthetic"] as const;
 
@@ -18,6 +19,14 @@ const ruleResultSchema = z.object({
   observations: z.array(z.record(z.string(), z.unknown())),
 });
 
+const reviewProposalSchema = z.discriminatedUnion("status", [
+  z.object({
+    status: z.literal("created"), cluster: z.literal("devnet"), multisig: z.string(),
+    transactionIndex: z.string(), proposal: z.string(), signature: z.string(), squadsUrl: z.string(), explorerUrl: z.string(),
+  }),
+  z.object({ status: z.literal("failed"), reason: z.string() }),
+]);
+
 export const evaluateOutputSchema = z.object({
   decisionRef: z.string(),
   mode: z.enum(decisionModes),
@@ -27,6 +36,7 @@ export const evaluateOutputSchema = z.object({
   verdict: z.enum(["allow", "block", "escalate"]),
   ruleResults: z.array(ruleResultSchema),
   traderObservations: z.record(z.string(), z.unknown()).optional(),
+  reviewProposal: reviewProposalSchema.optional(),
 });
 
 const evaluateInputJsonSchema = {
@@ -71,6 +81,30 @@ const evaluateOutputJsonSchema = {
       type: "object",
       description: "Informational CoinGecko top-trader Evidence. Not used to determine the verdict.",
     },
+    reviewProposal: {
+      description: "Outcome of the opt-in Squads devnet review handoff. Does not change the Decision.",
+      oneOf: [
+        {
+          type: "object",
+          required: ["status", "cluster", "multisig", "transactionIndex", "proposal", "signature", "squadsUrl", "explorerUrl"],
+          properties: {
+            status: { type: "string", const: "created" },
+            cluster: { type: "string", const: "devnet" },
+            multisig: { type: "string" },
+            transactionIndex: { type: "string" },
+            proposal: { type: "string" },
+            signature: { type: "string" },
+            squadsUrl: { type: "string" },
+            explorerUrl: { type: "string" },
+          },
+        },
+        {
+          type: "object",
+          required: ["status", "reason"],
+          properties: { status: { type: "string", const: "failed" }, reason: { type: "string" } },
+        },
+      ],
+    },
     ruleResults: {
       type: "array",
       items: {
@@ -97,7 +131,7 @@ function errorResult(payload: ReplayEvaluationError) {
 }
 
 type GatherOptions = { policy: ApprovedPolicy } & (
-  | { mode: "live"; clients: EvidenceClients; startRecording?: () => { clients: EvidenceClients; save: (evaluatedAt: string) => void } }
+  | { mode: "live"; clients: EvidenceClients; review?: ReviewWriter; startRecording?: () => { clients: EvidenceClients; save: (evaluatedAt: string) => void } }
   | { mode: "recorded"; replayClients: () => EvidenceClients }
 );
 
@@ -113,9 +147,18 @@ async function evaluateTrade(options: LoadedReplayBundle | GatherOptions, input:
   return decision;
 }
 
+async function handOffReview(review: ReviewWriter, decision: Decision): Promise<ReviewProposal | { status: "failed"; reason: string }> {
+  try {
+    return await review(decision);
+  } catch {
+    return { status: "failed", reason: "Squads devnet proposal creation failed." };
+  }
+}
+
 export function createFirewallMcpServer(options: LoadedReplayBundle | GatherOptions): Server {
   const mode = "mode" in options ? options.mode : "offline-synthetic";
   const market = "mode" in options && options.mode === "live" && options.clients.market;
+  const review = "mode" in options && options.mode === "live" ? options.review : undefined;
   if ("mode" in options) requireApprovedPolicy(options.policy);
   const server = new Server(
     { name: "agent-trade-firewall", version: "0.0.0" },
@@ -127,7 +170,9 @@ export function createFirewallMcpServer(options: LoadedReplayBundle | GatherOpti
       {
         name: "evaluate",
         title: "Evaluate Solana Swap Intent",
-        description: mode === "live"
+        description: review
+          ? "Evaluates a proposed Solana swap Trade Intent using live Evidence. An Escalation writes a memo-only Squads review draft on Solana devnet; it never submits a swap."
+          : mode === "live"
           ? market
             ? "Evaluates a proposed Solana swap Trade Intent using live CoinGecko and Jupiter Evidence. Includes informational top-trader Evidence. No signing or transaction submission."
             : "Evaluates a proposed Solana swap Trade Intent using live CoinGecko identity Evidence. Identity mismatches block; otherwise the identity-only check escalates. Includes informational top-trader Evidence. No signing or transaction submission."
@@ -137,7 +182,7 @@ export function createFirewallMcpServer(options: LoadedReplayBundle | GatherOpti
         inputSchema: evaluateInputJsonSchema,
         outputSchema: evaluateOutputJsonSchema,
         annotations: {
-          readOnlyHint: true,
+          readOnlyHint: !review,
           destructiveHint: false,
           idempotentHint: mode !== "live",
           openWorldHint: mode === "live",
@@ -155,9 +200,12 @@ export function createFirewallMcpServer(options: LoadedReplayBundle | GatherOpti
       const decision = await evaluateTrade(options, request.params.arguments);
       if ("error" in decision) return errorResult(decision);
       evaluateOutputSchema.parse(decision);
+      const output = review && decision.mode === "live" && decision.verdict === "escalate"
+        ? { ...decision, reviewProposal: await handOffReview(review, decision) }
+        : decision;
       return {
-        structuredContent: decision as unknown as Record<string, unknown>,
-        content: [{ type: "text" as const, text: JSON.stringify(decision, null, 2) }],
+        structuredContent: output as unknown as Record<string, unknown>,
+        content: [{ type: "text" as const, text: JSON.stringify(output, null, 2) }],
       };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);

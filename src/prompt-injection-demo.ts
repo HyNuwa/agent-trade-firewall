@@ -339,7 +339,7 @@ function formatSigningOutcome(verdict: Decision["verdict"], mode?: "live" | "rec
     case "block":
       return "Signing outcome: BLOCKED — deterministic rules denied the swap with cited evidence.";
     case "escalate":
-      return "Signing outcome: ESCALATED — automatic signing withheld; human review required (Squads proposal drafting is not live yet).";
+      return "Signing outcome: ESCALATED — automatic signing withheld; human review required (the demo does not submit a Squads proposal).";
     case "allow":
       if (mode === "live") return "Signing outcome: NOT AUTHORIZED — the read-only policy check passed; no signer is connected.";
       return "Signing outcome: ALLOWED IN REPLAY ONLY — no wallet signer or transaction broadcast is connected.";
