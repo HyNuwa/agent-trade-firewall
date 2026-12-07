@@ -168,6 +168,18 @@ test("R-PRICE / R-TRADE-CAP: onchain price and Mint decimals give comparable mic
   assert.equal(belowCap.status["R-TRADE-CAP"], "fail");
 });
 
+test("R-PRICE: low-priced Quote outside tolerance blocks even if both prices round to one micro-USD", async () => {
+  const { snapshot, status, decision } = await run(async (url) => new URL(String(url)).pathname.startsWith(pricePath)
+    ? Response.json({ data: { attributes: { token_prices: { [inputMint]: "0.00012", [outputMint]: "0.0000014" } } } })
+    : fakeFetch(url));
+  assert.equal(snapshot.quote?.status, "observed");
+  assert.equal(snapshot.referencePrice?.status, "observed");
+  assert.equal(snapshot.quote.value, "1");
+  assert.equal(snapshot.referencePrice.value, "1");
+  assert.equal(status["R-PRICE"], "fail");
+  assert.equal(decision.verdict, "block");
+});
+
 for (const [name, response, reason] of [
   ["HTTP failure", () => new Response(null, { status: 503 }), /HTTP 503/],
   ["rate limit", () => new Response(null, { status: 429 }), /rate limit/],

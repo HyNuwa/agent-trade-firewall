@@ -27,8 +27,16 @@ function inUnit<Unit extends string>(value: ReturnType<typeof positiveValue>, un
   return value.status === "observed" ? { ...value, unit } : value;
 }
 
-function nearestInteger({ numerator, denominator }: Fraction) {
-  return (numerator + denominator / 2n) / denominator;
+function exactPrice({ numerator, denominator }: Fraction, belowPrecision: string) {
+  const rounded = positiveValue((numerator + denominator / 2n) / denominator, belowPrecision);
+  if (rounded.status === "unavailable") return rounded;
+  let divisor = numerator;
+  let remainder = denominator;
+  while (remainder !== 0n) [divisor, remainder] = [remainder, divisor % remainder];
+  return {
+    ...rounded,
+    exactValue: { numerator: (numerator / divisor).toString(), denominator: (denominator / divisor).toString() },
+  };
 }
 
 function unavailableReason(result: Retrieved<unknown> | undefined, missing: string) {
@@ -58,7 +66,7 @@ export async function gatherMarket(intent: TradeIntent, { jupiter, pricing }: Ma
 
   const outputPrice = price(output);
   const reference = "reason" in outputPrice ? unavailable(outputPrice.reason)
-    : positiveValue(nearestInteger(outputPrice), "CoinGecko reference price is below micro-USD precision.");
+    : exactPrice(outputPrice, "CoinGecko reference price is below micro-USD precision.");
   const inputPrice = price(input);
   const order = "reason" in inputPrice ? inputPrice : inputDecimals?.status !== "observed"
     ? { reason: unavailableReason(inputDecimals, "CoinGecko input Mint decimals are missing.") }
@@ -73,10 +81,10 @@ export async function gatherMarket(intent: TradeIntent, { jupiter, pricing }: Ma
     : "reason" in order ? unavailable(order.reason)
     : outputDecimals?.status !== "observed"
       ? unavailable(unavailableReason(outputDecimals, "CoinGecko output Mint decimals are missing."))
-      : positiveValue(nearestInteger({
+      : exactPrice({
         numerator: order.numerator * 10n ** BigInt(outputDecimals.value),
         denominator: order.denominator * BigInt(builtQuote.value),
-      }), "Jupiter quote is below micro-USD precision.");
+      }, "Jupiter quote is below micro-USD precision.");
 
   return (fallbackCandidate: EvidenceSnapshot["candidate"]) => {
     const timestamp = (value: string) => ({ meaning: "retrieved-at", value }) as const;
@@ -105,12 +113,12 @@ export async function gatherMarket(intent: TradeIntent, { jupiter, pricing }: Ma
       quote: {
         subject: { ...pair, candidateRef: candidate.subject.candidateRef }, source: { ...fromBuild, field: "outAmount" },
         provenance: "live", timestamp: timestamp(quoteAt),
-        ...inUnit(quote, "micro-usd-per-output-token"),
+        ...(quote.status === "observed" ? { ...quote, unit: "micro-usd-per-output-token" } : quote),
       },
       referencePrice: {
         subject: pair, source: fromPrice(outputMint), provenance: "live",
         timestamp: timestamp(referenceAt), retrievedAt: referenceAt,
-        ...inUnit(reference, "micro-usd-per-output-token"),
+        ...(reference.status === "observed" ? { ...reference, unit: "micro-usd-per-output-token" } : reference),
       },
     } as const satisfies Omit<EvidenceSnapshot, "evaluatedAt">;
   };

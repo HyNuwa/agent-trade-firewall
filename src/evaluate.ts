@@ -57,7 +57,12 @@ type PriceSubject = {
 };
 
 type PriceValue = { provenance: EvidenceProvenance } & (
-  | { status: "observed"; value: string; unit: "micro-usd-per-output-token" }
+  | {
+    status: "observed";
+    value: string;
+    unit: "micro-usd-per-output-token";
+    exactValue?: { numerator: string; denominator: string };
+  }
   | { status: "unavailable"; reason: string }
 );
 
@@ -315,6 +320,14 @@ function priceIssue(
   }
 }
 
+function priceFraction(evidence: Extract<PriceValue, { status: "observed" }>) {
+  if (evidence.provenance === "synthetic") return { numerator: BigInt(evidence.value), denominator: 1n };
+  const exact = evidence.exactValue;
+  if (!hasText(exact?.numerator) || !hasText(exact?.denominator) ||
+    !/^[1-9]\d*$/.test(exact.numerator) || !/^[1-9]\d*$/.test(exact.denominator)) return;
+  return { numerator: BigInt(exact.numerator), denominator: BigInt(exact.denominator) };
+}
+
 function priceResult(snapshot: EvidenceSnapshot, intent: TradeIntent, policy: PriceRule): PriceResult {
   const { candidate, quote, referencePrice, evaluatedAt } = snapshot;
   const observations = [quote, referencePrice].filter((evidence) => evidence != null);
@@ -374,11 +387,16 @@ function priceResult(snapshot: EvidenceSnapshot, intent: TradeIntent, policy: Pr
   }
 
   // O-02: absolute gap over the reference, with no fee adjustment; this is a read-only check.
-  const reference = BigInt(referencePrice.value);
-  const difference = BigInt(quote.value) - reference;
+  const quoted = priceFraction(quote);
+  const reference = priceFraction(referencePrice);
+  if (!quoted || !reference) return unknown("The unrounded quote or reference price is missing or malformed.");
+  const scaledReference = reference.numerator * quoted.denominator;
+  const difference = quoted.numerator * reference.denominator - scaledReference;
   const gap = difference < 0n ? -difference : difference;
-  const exceedsMaximum = gap * 10_000n > reference * BigInt(policy.maxDeviationBps);
-  const explanation = `The absolute deviation between quote ${quote.value} and CoinGecko reference ${referencePrice.value} (micro-USD per output token) ${exceedsMaximum ? "exceeds" : "is within"} the approved maximum of ${policy.maxDeviationBps} bps.`;
+  const exceedsMaximum = gap * 10_000n > scaledReference * BigInt(policy.maxDeviationBps);
+  const format = ({ numerator, denominator }: NonNullable<ReturnType<typeof priceFraction>>) =>
+    denominator === 1n ? numerator.toString() : `${numerator}/${denominator}`;
+  const explanation = `The absolute deviation between quote ${format(quoted)} and CoinGecko reference ${format(reference)} (micro-USD per output token) ${exceedsMaximum ? "exceeds" : "is within"} the approved maximum of ${policy.maxDeviationBps} bps.`;
   return exceedsMaximum
     ? { ...base, status: "fail", severity: "hard", explanation }
     : { ...base, status: "pass", explanation };
