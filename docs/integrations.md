@@ -21,6 +21,8 @@ The original spec records a live probe on **2026-12-05**: an established token (
 
 The live gatherer exposes `top_traders` as informational Evidence only. `R-TRADERS` remains disabled, and holder-level PnL is outside the current scope. The contributor guide for replay is in [verification](verification.md#fixture-and-replay-contract).
 
+For pool rules, the live gatherer matches Jupiter Build's `routePlan[].swapInfo.ammKey` to exact pool addresses in the candidate output Mint's CoinGecko pools query. It rounds reserves down to integer micro-USD and keeps `pool_created_at` separate from retrieval time and token age. Missing matches are unavailable Evidence; multi-pool routes retain pool Evidence but do not clear the pool rules while `O-02` is open.
+
 ## Evidence normalization
 
 Each port should return either an observation or a typed explanation for its absence. Before handing observations to the policy engine:

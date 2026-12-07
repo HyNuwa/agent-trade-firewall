@@ -14,6 +14,7 @@ export type EvidenceClients = {
 const tokenInfoRuleIds = new Set([
   "R-HONEYPOT", "R-MINT-AUTHORITY", "R-FREEZE-AUTHORITY", "R-TRUST", "R-HOLDERS", "R-DEVELOPER",
 ]);
+const marketRuleIds = new Set(["R-PRICE", "R-PROGRAMS", "R-TRADE-CAP", "R-LIQUIDITY", "R-SIZE", "R-AGE"]);
 
 export async function gatherEvidence(
   intent: TradeIntent,
@@ -34,10 +35,12 @@ export async function gatherEvidence(
   if (coinGeckoId && (!coinGeckoId.isWellFormed() || coinGeckoId === "." || coinGeckoId === "..")) {
     throw new TypeError("Live Trade Intent requires a valid CoinGecko ID when one is supplied.");
   }
+  const needsPools = approved.rules.some((rule) => rule.id === "R-LIQUIDITY" || rule.id === "R-SIZE" ||
+    (rule.id === "R-AGE" && rule.subject === "pool"));
   const verdictEvidence = Promise.all([
     coinGeckoId ? coinGecko.getCanonicalMint(coinGeckoId) : undefined,
     approved.rules.some(({ id }) => tokenInfoRuleIds.has(id)) ? coinGecko.getTokenInfo(intent.outputMint) : undefined,
-    market ? gatherMarket(intent, market) : undefined,
+    market ? gatherMarket(intent, market, needsPools ? coinGecko : undefined) : undefined,
   ]).then(([identity, tokenInfo, completeMarket]) => ({ identity, tokenInfo, completeMarket, evaluatedAt: clock().toISOString() }));
   const [{ identity, tokenInfo, completeMarket, evaluatedAt }, traderObservations] = await Promise.all([
     verdictEvidence,
@@ -68,7 +71,7 @@ export async function gatherEvidence(
     ...tokenInfo,
     unavailableRuleEvidence: Object.fromEntries(
       approved.rules.slice(1).filter(({ id }) => !tokenInfoRuleIds.has(id) &&
-        (!completeMarket || (id !== "R-PRICE" && id !== "R-PROGRAMS" && id !== "R-TRADE-CAP")),
+        (!completeMarket || !marketRuleIds.has(id)),
       ).map(({ id }) => [id, "not gathered yet"]),
     ),
     traderObservations,

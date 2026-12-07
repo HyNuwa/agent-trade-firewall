@@ -458,7 +458,7 @@ type SinglePoolRoute =
   | { issue: string; observations: readonly RouteEvidence[] }
   | { pool: string; route: RouteEvidence };
 
-// O-02 test-only: a route must name exactly one pool; split-route semantics stay open.
+// O-02: a route must name exactly one pool; split-route semantics stay open.
 function singlePoolRoute(snapshot: EvidenceSnapshot, intent: TradeIntent, maxAgeMs: number): SinglePoolRoute {
   const { candidate, route, evaluatedAt } = snapshot;
   if (!route) return { issue: "The synthetic candidate route is missing.", observations: [] };
@@ -469,9 +469,13 @@ function singlePoolRoute(snapshot: EvidenceSnapshot, intent: TradeIntent, maxAge
     subject.inputAmountAtomic !== intent.amount.value) {
     return routeOnly("The route does not match the candidate and intended mints, direction, and input amount.");
   }
-  if (route.provenance !== "synthetic" || route.source?.provider !== "fixture" ||
-    !hasText(route.source.locator) || route.timestamp?.meaning !== "route-observed-at") {
-    return routeOnly("The route lacks synthetic source or observation time metadata.");
+  const synthetic = candidate.provenance === "synthetic";
+  if (route.provenance !== candidate.provenance || (synthetic
+    ? route.source?.provider !== "fixture" || !hasText(route.source.locator) || route.timestamp?.meaning !== "route-observed-at"
+    : route.source?.provider !== "Jupiter" || route.source.locator !== "/swap/v2/build" ||
+      route.source.field !== "routePlan[].swapInfo.ammKey" || route.timestamp?.meaning !== "retrieved-at")) {
+    return routeOnly(synthetic ? "The route lacks synthetic source or observation time metadata."
+      : "The route lacks matching Jupiter Build provenance, source, or retrieval time metadata.");
   }
   const evaluationTime = parseTimestamp(evaluatedAt);
   if (!hasText(route.timestamp.value) || !isFresh(route.timestamp.value, evaluationTime, maxAgeMs)) {
@@ -513,8 +517,11 @@ function routedPool(snapshot: EvidenceSnapshot, intent: TradeIntent, maxAgeMs: n
     reserve.source.field !== "reserve_in_usd") {
     return withReserve(`The reserve for pool ${pool} does not come from the candidate token's CoinGecko pools query.`);
   }
-  if (reserve.provenance !== "synthetic" || reserve.timestamp?.meaning !== "fixture-retrieved-at") {
-    return withReserve("The pool reserve lacks synthetic provenance or retrieval time metadata.");
+  const synthetic = route.provenance === "synthetic";
+  if (reserve.provenance !== route.provenance ||
+    reserve.timestamp?.meaning !== (synthetic ? "fixture-retrieved-at" : "retrieved-at")) {
+    return withReserve(synthetic ? "The pool reserve lacks synthetic provenance or retrieval time metadata."
+      : "The pool reserve lacks matching provenance or retrieval time metadata.");
   }
   const issue = usdIssue(reserve, "pool reserve", parseTimestamp(evaluatedAt), maxAgeMs, /^(0|[1-9]\d*)$/);
   if (issue || reserve.status !== "observed") return withReserve(issue ?? "The pool reserve must be observed.");
@@ -578,7 +585,7 @@ function sizeResult(snapshot: EvidenceSnapshot, intent: TradeIntent, policy: Siz
   const valuation = candidateOrderValue(snapshot, intent, policy.maxEvidenceAgeMs);
   if (valuation.issue !== undefined) return unknown(valuation.issue);
 
-  // O-02 test-only: order value over reserve in basis points, both in micro-USD, with no price impact model.
+  // O-02: order value over reserve in basis points, both in micro-USD, with no price impact model.
   const exceedsMaximum = BigInt(valuation.value) * 10_000n > BigInt(routed.reserve.value) * BigInt(policy.maxOrderBpsOfReserve);
   const explanation = `Order value ${valuation.value} micro-USD against CoinGecko reserve ${routed.reserve.value} micro-USD for routed pool ${routed.pool} ${exceedsMaximum ? "exceeds" : "is within"} the approved maximum of ${policy.maxOrderBpsOfReserve} bps of reserve.`;
   return exceedsMaximum
@@ -695,8 +702,6 @@ function ageResult(snapshot: EvidenceSnapshot, intent: TradeIntent, rule: AgeRul
   const unknown = (reason: string, observations: TokenRuleResult["observations"] = []) =>
     unknownTokenRule(rule.id, label, reason, observations);
   const ageFrom = (evidence: TokenCreationEvidence | PoolCreationEvidence, observations: TokenRuleResult["observations"], subject: string) => {
-    const issue = fixtureObservationIssue(evidence, evaluationTime, rule.maxEvidenceAgeMs);
-    if (issue) return unknown(issue, observations);
     const createdAt = evidence.status === "observed" && hasText(evidence.value) ? parseTimestamp(evidence.value) : NaN;
     const age = evaluationTime - createdAt;
     if (!Number.isFinite(age) || createdAt > parseTimestamp(evidence.timestamp.value)) {
@@ -709,14 +714,17 @@ function ageResult(snapshot: EvidenceSnapshot, intent: TradeIntent, rule: AgeRul
   };
 
   if (rule.subject === "token") {
-    if (!tokenCreation) return unknown("No synthetic token creation observation was supplied; pool creation does not establish token age.");
+    if (!tokenCreation) return unknown(candidate.provenance === "synthetic"
+      ? "No synthetic token creation observation was supplied; pool creation does not establish token age."
+      : "No token creation observation was supplied; pool creation does not establish token age.");
     const observations = [tokenCreation];
     if (tokenCreation.subject?.network !== intent.network || tokenCreation.subject.tokenAddress !== candidate.value ||
       tokenCreation.source?.provider !== "fixture" || tokenCreation.source.field !== "token_created_at" ||
       !hasText(tokenCreation.source.locator)) {
       return unknown("The creation observation is not from a token creation fixture for the candidate Mint.", observations);
     }
-    return ageFrom(tokenCreation, observations, candidate.value);
+    const issue = fixtureObservationIssue(tokenCreation, evaluationTime, rule.maxEvidenceAgeMs);
+    return issue ? unknown(issue, observations) : ageFrom(tokenCreation, observations, candidate.value);
   }
 
   const routed = singlePoolRoute(snapshot, intent, rule.maxEvidenceAgeMs);
@@ -733,7 +741,14 @@ function ageResult(snapshot: EvidenceSnapshot, intent: TradeIntent, rule: AgeRul
     creation.source.locator !== `/onchain/networks/solana/tokens/${encodeURIComponent(candidate.value)}/pools`) {
     return unknown("The pool creation observation does not come from the candidate token's CoinGecko pools query.", observations);
   }
-  return ageFrom(creation, observations, pool);
+  const synthetic = route.provenance === "synthetic";
+  if (creation.provenance !== route.provenance ||
+    creation.timestamp?.meaning !== (synthetic ? "fixture-retrieved-at" : "retrieved-at")) {
+    return unknown(synthetic ? "The observation lacks synthetic provenance or retrieval time metadata."
+      : "The pool creation observation lacks matching provenance or retrieval time metadata.", observations);
+  }
+  const issue = retrievalIssue(creation, evaluationTime, rule.maxEvidenceAgeMs);
+  return issue ? unknown(issue, observations) : ageFrom(creation, observations, pool);
 }
 
 function tokenInfoIssue(

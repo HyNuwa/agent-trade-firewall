@@ -6,6 +6,10 @@ const proBaseUrl = "https://pro-api.coingecko.com/api/v3";
 
 type IdentityEvidence = NonNullable<EvidenceSnapshot["identity"]>;
 type TokenInfo = Required<Pick<EvidenceSnapshot, "tokenSecurity" | "tokenMetrics">>;
+type PoolInfo = {
+  poolReserves: NonNullable<EvidenceSnapshot["poolReserves"]>;
+  poolCreations: NonNullable<EvidenceSnapshot["poolCreations"]>;
+};
 type TraderEvidence = NonNullable<EvidenceSnapshot["traderObservations"]>;
 type TopTrader = Extract<TraderEvidence, { status: "observed" }>["value"][number];
 type Unavailable = ReturnType<typeof unavailable>;
@@ -18,9 +22,32 @@ function percentage(value: unknown): number | undefined {
   return typeof value === "string" && /^\d+(?:\.\d+)?$/.test(value) ? Number(value) : undefined;
 }
 
+function reserveMicroUsd(value: unknown) {
+  const decimal = typeof value === "string" && value.length <= 128 && /^(\d+)(?:\.(\d+))?$/.exec(value);
+  if (!decimal) return unavailable("CoinGecko reserve_in_usd is missing or invalid.");
+  const [, whole, fractional = ""] = decimal;
+  return {
+    status: "observed", unit: "micro-usd",
+    value: BigInt(whole + fractional.padEnd(6, "0").slice(0, 6)).toString(),
+  } as const;
+}
+
+function poolCreationTime(value: unknown) {
+  const iso = typeof value === "string" && /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,3}))?Z$/.exec(value);
+  if (iso) {
+    const timestamp = `${iso[1]}.${(iso[2] ?? "").padEnd(3, "0")}Z`;
+    const millis = Date.parse(timestamp);
+    if (Number.isFinite(millis) && new Date(millis).toISOString() === timestamp) {
+      return { status: "observed", value: timestamp } as const;
+    }
+  }
+  return unavailable("CoinGecko pool_created_at is missing or invalid.");
+}
+
 export type CoinGeckoClient = {
   getCanonicalMint(coinGeckoId: string): Promise<IdentityEvidence>;
   getTokenInfo(outputMint: string): Promise<TokenInfo>;
+  getRoutePools(outputMint: string, poolAddresses: readonly string[]): Promise<PoolInfo>;
   getTopTraders(outputMint: string): Promise<TraderEvidence>;
 };
 
@@ -94,6 +121,36 @@ export function createCoinGeckoClient(options: CoinGeckoOptions = {}): CoinGecko
   }
 
   return {
+    async getRoutePools(outputMint, poolAddresses) {
+      const locator = `/onchain/networks/solana/tokens/${encodeURIComponent(outputMint)}/pools`;
+      const { outcome, timestamp } = await requestJson(locator);
+      const data = outcome.status === "observed" ? object(outcome.value)?.data : undefined;
+      const rows = Array.isArray(data) ? data.map(object) : [];
+      const requestFailure = outcome.status === "unavailable" ? outcome
+        : !Array.isArray(data) ? unavailable("CoinGecko token pools data is missing or malformed.") : undefined;
+      const poolReserves = [];
+      const poolCreations = [];
+      for (const poolAddress of new Set(poolAddresses)) {
+        const subject = { network: "solana", tokenAddress: outputMint, poolAddress } as const;
+        const matches = rows.filter((row) => row?.type === "pool" && row.id === `solana_${poolAddress}` &&
+          object(row.attributes)?.address === poolAddress);
+        const attributes = matches.length === 1 ? object(matches[0]?.attributes) : undefined;
+        const failure = requestFailure ?? (!attributes ? unavailable(matches.length > 1
+          ? "CoinGecko returned multiple rows for the routed pool."
+          : "The routed pool was not returned by the candidate Mint's CoinGecko pools query.") : undefined);
+        poolReserves.push({
+          subject, provenance, timestamp,
+          source: { provider: "CoinGecko", locator, field: "reserve_in_usd" } as const,
+          ...(failure ?? reserveMicroUsd(attributes?.reserve_in_usd)),
+        });
+        poolCreations.push({
+          subject, provenance, timestamp,
+          source: { provider: "CoinGecko", locator, field: "pool_created_at" } as const,
+          ...(failure ?? poolCreationTime(attributes?.pool_created_at)),
+        });
+      }
+      return { poolReserves, poolCreations };
+    },
     async getCanonicalMint(coinGeckoId) {
       const locator = `/coins/${encodeURIComponent(coinGeckoId)}`;
       const { outcome, timestamp } = await requestJson(locator);

@@ -4,6 +4,7 @@ import { isSolanaProgramId as isSolanaAddress } from "./policy.ts";
 import { getProviderJson, object, positiveInteger, unavailable, type Retrieved } from "./provider-json.ts";
 
 export const buildPath = "/swap/v2/build";
+export const routeField = "routePlan[].swapInfo.ammKey";
 const orderPath = "/swap/v2/order";
 export const jupiterBaseUrl = "https://api.jup.ag";
 
@@ -11,6 +12,7 @@ export type JupiterClient = {
   build(intent: TradeIntent): Promise<{
     quote: Retrieved<string>;
     instructions: Retrieved<{ candidateRef: string; programIds: readonly string[] }>;
+    route: Retrieved<readonly string[]>;
   }>;
 };
 
@@ -54,6 +56,18 @@ function readInstructions(payload: Record<string, unknown>, query: URLSearchPara
   };
 }
 
+function readRoute(value: unknown, key?: string) {
+  const malformed = unavailable("Jupiter Build routePlan does not identify all routed Solana pools.");
+  if (!Array.isArray(value) || value.length === 0) return malformed;
+  const pools: string[] = [];
+  for (const step of value) {
+    const pool = object(object(step)?.swapInfo)?.ammKey;
+    if (!isSolanaAddress(pool) || (key && pool.includes(key))) return malformed;
+    pools.push(pool);
+  }
+  return { status: "observed" as const, value: pools };
+}
+
 export function createJupiterClient({
   takerPublicKey,
   fetch = globalThis.fetch,
@@ -77,26 +91,27 @@ export function createJupiterClient({
         inputMint: intent.inputMint, outputMint: intent.outputMint, amount: intent.amount.value, taker: takerPublicKey,
       });
       const result = await get(buildPath, query);
-      if (result.status === "unavailable") return { quote: result, instructions: result };
+      if (result.status === "unavailable") return { quote: result, instructions: result, route: result };
       const { retrievedAt } = result;
       const payload = object(result.value);
       if (!payload || payload.inputMint !== intent.inputMint || payload.outputMint !== intent.outputMint ||
         payload.inAmount !== intent.amount.value || payload.swapMode !== "ExactIn") {
         const mismatch = { ...unavailable("Jupiter Build did not match the requested Mints, input amount, and swap mode."), retrievedAt };
-        return { quote: mismatch, instructions: mismatch };
+        return { quote: mismatch, instructions: mismatch, route: mismatch };
       }
       const instructions = { ...readInstructions(payload, query, key), retrievedAt };
+      const route = instructions.status === "observed" ? { ...readRoute(payload.routePlan, key), retrievedAt } : instructions;
       if (!Object.hasOwn(payload, "outAmount")) {
         query.delete("taker");
         const order = await get(orderPath, query);
         const reason = order.status === "unavailable" ? `Jupiter Build outAmount is missing. ${order.reason}`
           : "Jupiter Build outAmount is missing; the separate Jupiter Order Quote is not bound to the Swap Candidate.";
-        return { quote: { ...unavailable(reason), retrievedAt }, instructions };
+        return { quote: { ...unavailable(reason), retrievedAt }, instructions, route };
       }
       const quote = positiveInteger(payload.outAmount) && (!key || !payload.outAmount.includes(key))
         ? { status: "observed" as const, value: payload.outAmount, retrievedAt }
         : { ...unavailable("Jupiter Build outAmount is not a positive atomic amount."), retrievedAt };
-      return { quote, instructions };
+      return { quote, instructions, route };
     },
   };
 }
