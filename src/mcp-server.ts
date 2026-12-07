@@ -3,6 +3,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { createCoinGeckoClient } from "./coingecko.ts";
 import { createFirewallMcpServer } from "./mcp.ts";
 import { createOfflinePolicyLifecycle } from "./policy.ts";
+import { createProviderRecorder, loadProviderRecording } from "./provider-recording.ts";
 import { defaultReplayFixturePath, loadReplayBundle } from "./replay.ts";
 
 function createServer(argv: readonly string[]) {
@@ -10,11 +11,14 @@ function createServer(argv: readonly string[]) {
   if (argv.length === 2 && argv[0] === "--fixtures" && argv[1]) {
     return createFirewallMcpServer(loadReplayBundle(argv[1]));
   }
-  if (argv.length === 3 && argv[0] === "--live" && argv[1] === "--policy" && argv[2]) {
+  const live = argv[0] === "--live" && argv[1] === "--policy" && argv[2] &&
+    (argv.length === 3 || (argv.length === 5 && argv[3] === "--record" && argv[4]));
+  const replay = argv.length === 4 && argv[0] === "--replay" && argv[1] && argv[2] === "--policy" && argv[3];
+  if (live || replay) {
     const clock = () => new Date();
-    const coinGecko = createCoinGeckoClient({ clock });
+    const coinGecko = live ? createCoinGeckoClient({ clock }) : undefined;
     const lifecycle = createOfflinePolicyLifecycle();
-    const rawPolicy = readFileSync(argv[2], "utf8");
+    const rawPolicy = readFileSync(live ? argv[2] : argv[3], "utf8");
     let policyDocument: unknown;
     try {
       policyDocument = JSON.parse(rawPolicy);
@@ -22,9 +26,32 @@ function createServer(argv: readonly string[]) {
       throw new TypeError("Expected a JSON Draft Policy for --policy.");
     }
     const policy = lifecycle.approve(lifecycle.review(policyDocument));
-    return createFirewallMcpServer({ mode: "live", policy, clients: { coinGecko, clock } });
+    if (replay) {
+      const recording = loadProviderRecording(argv[1]);
+      return createFirewallMcpServer({
+        mode: "recorded", policy,
+        replayClients: () => {
+          const { createFetch, clock } = recording;
+          return { coinGecko: createCoinGeckoClient({ mode: "recorded", fetch: createFetch(), clock }), clock, mode: "recorded" };
+        },
+      });
+    }
+    const recordPath = argv[4];
+    if (recordPath) {
+      return createFirewallMcpServer({
+        mode: "live", policy,
+        startRecording: () => {
+          const recorder = createProviderRecorder({ clock });
+          return {
+            clients: { coinGecko: createCoinGeckoClient({ fetch: recorder.fetch, clock }), clock },
+            save: (evaluatedAt) => recorder.save(recordPath, evaluatedAt),
+          };
+        },
+      });
+    }
+    if (coinGecko) return createFirewallMcpServer({ mode: "live", policy, clients: { coinGecko, clock } });
   }
-  throw new Error("Usage: node src/mcp-server.ts [--fixtures <path> | --live --policy <path>]");
+  throw new Error("Usage: node src/mcp-server.ts [--fixtures <path> | --live --policy <path> [--record <path>] | --replay <path> --policy <path>]");
 }
 
 async function main(): Promise<void> {

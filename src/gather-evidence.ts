@@ -6,12 +6,13 @@ import { isSolanaProgramId as isSolanaAddress, requireApprovedPolicy, type Appro
 export type EvidenceClients = {
   coinGecko: CoinGeckoClient;
   clock: () => Date;
+  mode?: "live" | "recorded";
 };
 
 export async function gatherEvidence(
   intent: TradeIntent,
   policy: ApprovedPolicy,
-  { coinGecko, clock }: EvidenceClients,
+  { coinGecko, clock, mode = "live" }: EvidenceClients,
 ): Promise<EvidenceSnapshot> {
   const approved = requireApprovedPolicy(policy);
   if (approved.scope.network !== intent.network || approved.scope.walletRef !== intent.walletRef) {
@@ -35,7 +36,7 @@ export async function gatherEvidence(
       },
       source: { provider: "Trade Intent", locator: "outputMint" },
       timestamp: { meaning: "candidate-observed-at", value: evaluatedAt },
-      provenance: "live",
+      provenance: mode,
       value: intent.outputMint,
       unit: "solana-mint",
     },
@@ -43,7 +44,7 @@ export async function gatherEvidence(
       subject: { network: intent.network },
       source: { provider: "CoinGecko", locator: "/coins/{id}", field: "platforms.solana" },
       timestamp: { meaning: "not-requested-at", value: evaluatedAt },
-      provenance: "live",
+      provenance: mode,
       status: "unavailable",
       reason: "no CoinGecko ID in intent",
     },
