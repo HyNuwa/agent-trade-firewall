@@ -1,0 +1,96 @@
+{
+  "schemaVersion": 1,
+  "revision": "agent-demo-v1",
+  "scope": {
+    "mode": "synthetic",
+    "network": "solana",
+    "walletRef": "read-only-solana-demo"
+  },
+  "rules": [
+    {
+      "id": "R-IDENTITY",
+      "required": true,
+      "onFailure": "block",
+      "maxEvidenceAgeMs": 120000
+    },
+    {
+      "id": "R-PRICE",
+      "required": true,
+      "onFailure": "block",
+      "maxEvidenceAgeMs": 120000,
+      "maxDeviationBps": 500
+    },
+    {
+      "id": "R-TRADE-CAP",
+      "required": true,
+      "onFailure": "block",
+      "maxEvidenceAgeMs": 120000,
+      "maxSpendMicroUsd": 2000000
+    },
+    {
+      "id": "R-MINT-AUTHORITY",
+      "required": true,
+      "onFailure": "block",
+      "maxEvidenceAgeMs": 120000
+    },
+    {
+      "id": "R-FREEZE-AUTHORITY",
+      "required": true,
+      "onFailure": "block",
+      "maxEvidenceAgeMs": 120000
+    },
+    {
+      "id": "R-TRUST",
+      "required": true,
+      "onFailure": "block",
+      "maxEvidenceAgeMs": 120000,
+      "minTrustScore": 50
+    },
+    {
+      "id": "R-HOLDERS",
+      "required": true,
+      "onFailure": "block",
+      "maxEvidenceAgeMs": 86400000,
+      "maxTop10HolderPercentage": 50
+    },
+    {
+      "id": "R-DEVELOPER",
+      "required": true,
+      "onFailure": "block",
+      "maxEvidenceAgeMs": 120000,
+      "maxDeveloperHoldingPercentage": 5
+    },
+    {
+      "id": "R-LIQUIDITY",
+      "required": true,
+      "onFailure": "block",
+      "maxEvidenceAgeMs": 120000,
+      "minReserveMicroUsd": 50000000000
+    },
+    {
+      "id": "R-AGE",
+      "required": true,
+      "onFailure": "block",
+      "maxEvidenceAgeMs": 120000,
+      "subject": "pool",
+      "minAgeMs": 86400000
+    },
+    {
+      "id": "R-PROGRAMS",
+      "required": true,
+      "onFailure": "block",
+      "maxEvidenceAgeMs": 120000,
+      "allowedProgramIds": [
+        "11111111111111111111111111111111",
+        "ComputeBudget111111111111111111111111111111",
+        "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+        "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4"
+      ],
+      "allowedVenues": [
+        "Whirlpool",
+        "Pump.fun"
+      ]
+    }
+  ]
+}
