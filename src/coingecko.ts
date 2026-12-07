@@ -1,16 +1,26 @@
 import { type EvidenceSnapshot } from "./evaluate.ts";
-import { isSolanaProgramId as isSolanaAddress } from "./policy.ts";
-import { getProviderJson } from "./provider-json.ts";
+import { isSolanaProgramId as isSolanaAddress, isTokenMetricValue } from "./policy.ts";
+import { getProviderJson, object, unavailable } from "./provider-json.ts";
 
 const proBaseUrl = "https://pro-api.coingecko.com/api/v3";
 
 type IdentityEvidence = NonNullable<EvidenceSnapshot["identity"]>;
+type TokenInfo = Required<Pick<EvidenceSnapshot, "tokenSecurity" | "tokenMetrics">>;
 type TraderEvidence = NonNullable<EvidenceSnapshot["traderObservations"]>;
 type TopTrader = Extract<TraderEvidence, { status: "observed" }>["value"][number];
-type Unavailable = { status: "unavailable"; reason: string };
+type Unavailable = ReturnType<typeof unavailable>;
+
+function authority(value: unknown): boolean | undefined {
+  return value === "yes" ? true : value === "no" ? false : undefined;
+}
+
+function percentage(value: unknown): number | undefined {
+  return typeof value === "string" && /^\d+(?:\.\d+)?$/.test(value) ? Number(value) : undefined;
+}
 
 export type CoinGeckoClient = {
   getCanonicalMint(coinGeckoId: string): Promise<IdentityEvidence>;
+  getTokenInfo(outputMint: string): Promise<TokenInfo>;
   getTopTraders(outputMint: string): Promise<TraderEvidence>;
 };
 
@@ -60,17 +70,9 @@ export function createCoinGeckoClient(options: CoinGeckoOptions = {}): CoinGecko
   if (provenance === "live" && !apiKey?.trim()) throw new TypeError("API_COINGECKO is required in live mode.");
   const headers: Record<string, string> = apiKey ? { "x-cg-pro-api-key": apiKey } : {};
 
-  async function request(locator: string) {
-    const { retrievedAt, ...result } = await getProviderJson(fetch, clock, "CoinGecko", proBaseUrl + locator, headers);
-    const metadata = { timestamp: { meaning: "retrieved-at", value: retrievedAt }, provenance } as const;
-    return { result, metadata };
-  }
-
-  function canonicalMint(payload: unknown) {
-    const mint = (payload as { platforms?: { solana?: unknown } } | null)?.platforms?.solana;
-    return isSolanaAddress(mint) && (!apiKey || !mint.includes(apiKey))
-      ? { status: "observed", value: mint, unit: "solana-mint" } as const
-      : { status: "unavailable", reason: "CoinGecko platforms.solana is missing or not a valid Solana Mint." } as const;
+  async function requestJson(locator: string) {
+    const { retrievedAt, ...outcome } = await getProviderJson(fetch, clock, "CoinGecko", proBaseUrl + locator, headers);
+    return { outcome, timestamp: { meaning: "retrieved-at", value: retrievedAt } } as const;
   }
 
   function topTraders(payload: unknown, outputMint: string) {
@@ -94,20 +96,79 @@ export function createCoinGeckoClient(options: CoinGeckoOptions = {}): CoinGecko
   return {
     async getCanonicalMint(coinGeckoId) {
       const locator = `/coins/${encodeURIComponent(coinGeckoId)}`;
-      const { result, metadata } = await request(locator);
-      return {
-        ...(result.status === "observed" ? canonicalMint(result.value) : result),
-        ...metadata,
+      const { outcome, timestamp } = await requestJson(locator);
+      const metadata = {
         subject: { network: "solana", coinGeckoId },
         source: { provider: "CoinGecko", locator, field: "platforms.solana" },
+        timestamp,
+        provenance,
+      } as const;
+      if (outcome.status === "unavailable") return { ...metadata, ...outcome };
+      const mint = object(object(outcome.value)?.platforms)?.solana;
+      return isSolanaAddress(mint) && (!apiKey || !mint.includes(apiKey))
+        ? { ...metadata, status: "observed", value: mint, unit: "solana-mint" }
+        : { ...metadata, ...unavailable("CoinGecko platforms.solana is missing or not a valid Solana Mint.") };
+    },
+    async getTokenInfo(outputMint) {
+      const locator = `/onchain/networks/solana/tokens/${encodeURIComponent(outputMint)}/info`;
+      const { outcome, timestamp } = await requestJson(locator);
+      const data = outcome.status === "observed" ? object(object(outcome.value)?.data) : undefined;
+      const attributes = object(data?.attributes);
+      const token = data?.type === "token" && attributes?.address === outputMint ? attributes : undefined;
+      const requestFailure = outcome.status === "unavailable" ? outcome
+        : !token ? unavailable("CoinGecko token info is missing or does not match the requested Mint.") : undefined;
+      const holders = object(token?.holders);
+      const holdersUpdatedAt = holders?.last_updated;
+      const holderUpdateTime = typeof holdersUpdatedAt === "string" && (!apiKey || !holdersUpdatedAt.includes(apiKey)) &&
+        /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(holdersUpdatedAt) &&
+        Date.parse(holdersUpdatedAt);
+      const providerUpdatedAt = typeof holderUpdateTime === "number" && Number.isFinite(holderUpdateTime)
+        ? { meaning: "provider-holders-updated-at", value: new Date(holderUpdateTime).toISOString() } as const
+        : undefined;
+      const metadata = <Field extends string>(field: Field) => ({
+        subject: { network: "solana", tokenAddress: outputMint },
+        source: { provider: "CoinGecko", locator, field },
+        timestamp,
+        provenance,
+      } as const);
+      const missing = (field: string) => requestFailure ?? unavailable(`CoinGecko ${field} is missing, unknown, or invalid.`);
+      const signal = <Field extends string>(field: Field, value: unknown) => ({
+        ...metadata(field),
+        ...(typeof value === "boolean" ? { status: "observed", value } as const : missing(field)),
+      });
+      const metric = <Field extends string, Details extends { unit: "percent" | "gt-score-points" }>(
+        field: Field, value: unknown, details: Details,
+      ) => ({
+        ...metadata(field),
+        ...(isTokenMetricValue(value) ? { status: "observed", value, ...details } as const : missing(field)),
+      });
+      const holderField = "holders.distribution_percentage.top_10";
+      const holderShare = percentage(object(holders?.distribution_percentage)?.top_10);
+      return {
+        tokenSecurity: {
+          is_honeypot: signal("is_honeypot", token?.is_honeypot),
+          mint_authority: signal("mint_authority", authority(token?.mint_authority)),
+          freeze_authority: signal("freeze_authority", authority(token?.freeze_authority)),
+        },
+        tokenMetrics: {
+          gt_score: metric("gt_score", token?.gt_score, { unit: "gt-score-points" }),
+          [holderField]: holdersUpdatedAt != null && !providerUpdatedAt
+            ? { ...metadata(holderField), ...unavailable("CoinGecko holders.last_updated is invalid.") }
+            : metric(holderField, holderShare, {
+              unit: "percent",
+              ...(providerUpdatedAt ? { providerUpdatedAt } : {}),
+            }),
+          developer_holding_percentage: metric("developer_holding_percentage", percentage(token?.developer_holding_percentage), { unit: "percent" }),
+        },
       };
     },
     async getTopTraders(outputMint) {
       const locator = `/onchain/networks/solana/tokens/${encodeURIComponent(outputMint)}/top_traders?sort=realized_pnl_usd_desc`;
-      const { result, metadata } = await request(locator);
+      const { outcome, timestamp } = await requestJson(locator);
       return {
-        ...(result.status === "observed" ? topTraders(result.value, outputMint) : result),
-        ...metadata,
+        ...(outcome.status === "observed" ? topTraders(outcome.value, outputMint) : outcome),
+        timestamp,
+        provenance,
         subject: { network: "solana", tokenAddress: outputMint },
         source: { provider: "CoinGecko", locator, field: "data.attributes.traders" },
       };

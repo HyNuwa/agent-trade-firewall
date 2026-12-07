@@ -2,7 +2,7 @@
 
 Agent Trade Firewall is a planned pre-signing policy gate for AI agents that propose Solana swaps. The agent proposes a trade; deterministic rules evaluate the quote, token, route, and transaction against an operator-approved policy. The decision explains whether the candidate may proceed, must stop, or needs human review.
 
-> **Current status: offline replay and opt-in live identity checks.** The demos run end to end against local synthetic fixtures (`fixtures/replay.json`) with no network calls, API keys, or wallet signer. The [live MCP path](#run-the-live-mcp-identity-check) fetches only the Canonical Mint from CoinGecko Pro. This checkout does **not** fetch live quotes or Solana RPC data, call an LLM at signing time, sign or broadcast transactions, or write Squads proposals. No verdict here authorizes signing a real transaction.
+> **Current status: offline replay and opt-in live checks.** The demos run end to end against local synthetic fixtures (`fixtures/replay.json`) with no network calls, API keys, or wallet signer. The [live MCP path](#run-the-live-mcp-check) reads Canonical Mint and token security and holder metrics from CoinGecko Pro, and can also gather a live Quote, valuation, and program evidence with Jupiter and CoinGecko. This checkout does **not** fetch Solana RPC data, call an LLM at signing time, sign or broadcast transactions, or write Squads proposals. No verdict here authorizes signing a real transaction.
 
 ## Quickstart (offline replay)
 
@@ -133,7 +133,7 @@ node src/mcp-server.ts --live --policy path/to/reviewed-policy.json
 
 Pass a standalone policy JSON object in the same shape as the `policy` object in [the replay bundle](fixtures/replay.json), including the current schema's `scope.mode: "synthetic"`. Selecting the file at startup approves that exact revision for this read-only check. The Trade Intent must match its network and `walletRef`, and its input and output Mints must be valid Solana addresses.
 
-The `evaluate` tool cites CoinGecko Pro `/coins/{id}` and `platforms.solana`. A confirmed Mint mismatch blocks; without a CoinGecko ID, identity is unavailable and the identity request is skipped. With no Jupiter taker configured, the identity-only path cannot allow a Trade Intent.
+The `evaluate` tool looks up the Canonical Mint via CoinGecko Pro `/coins/{id}` and cites `platforms.solana`. Without a CoinGecko ID, identity is unavailable and the identity request is skipped. If the Approved Policy includes a token security, trust, holder concentration, or developer holding rule, the tool also fetches the output Mint's [CoinGecko token info](https://docs.coingecko.com/reference/token-info-contract-address), even without a CoinGecko ID. A confirmed Mint mismatch or a failed token rule blocks. Without a Jupiter taker configured, there is no unsigned Swap Candidate, so a non-blocked Trade Intent escalates. Rules not yet wired to live sources report unavailable Evidence.
 
 The tool also queries CoinGecko's Solana `top_traders` endpoint for the output Mint, even without a CoinGecko ID. The Decision's `traderObservations` shows the ranked sample with its source and retrieval time, or an unavailable reason if the sample cannot be read. It is informational only and never changes the verdict.
 

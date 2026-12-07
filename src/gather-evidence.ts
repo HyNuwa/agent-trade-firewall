@@ -11,6 +11,10 @@ export type EvidenceClients = {
   market?: MarketClients;
 };
 
+const tokenInfoRuleIds = new Set([
+  "R-HONEYPOT", "R-MINT-AUTHORITY", "R-FREEZE-AUTHORITY", "R-TRUST", "R-HOLDERS", "R-DEVELOPER",
+]);
+
 export async function gatherEvidence(
   intent: TradeIntent,
   policy: ApprovedPolicy,
@@ -32,9 +36,10 @@ export async function gatherEvidence(
   }
   const verdictEvidence = Promise.all([
     coinGeckoId ? coinGecko.getCanonicalMint(coinGeckoId) : undefined,
+    approved.rules.some(({ id }) => tokenInfoRuleIds.has(id)) ? coinGecko.getTokenInfo(intent.outputMint) : undefined,
     market ? gatherMarket(intent, market) : undefined,
-  ]).then(([identity, completeMarket]) => ({ identity, completeMarket, evaluatedAt: clock().toISOString() }));
-  const [{ identity, completeMarket, evaluatedAt }, traderObservations] = await Promise.all([
+  ]).then(([identity, tokenInfo, completeMarket]) => ({ identity, tokenInfo, completeMarket, evaluatedAt: clock().toISOString() }));
+  const [{ identity, tokenInfo, completeMarket, evaluatedAt }, traderObservations] = await Promise.all([
     verdictEvidence,
     coinGecko.getTopTraders(intent.outputMint),
   ]);
@@ -60,9 +65,10 @@ export async function gatherEvidence(
       status: "unavailable",
       reason: "no CoinGecko ID in intent",
     },
+    ...tokenInfo,
     unavailableRuleEvidence: Object.fromEntries(
-      approved.rules.slice(1).filter(({ id }) =>
-        !completeMarket || (id !== "R-PRICE" && id !== "R-PROGRAMS" && id !== "R-TRADE-CAP"),
+      approved.rules.slice(1).filter(({ id }) => !tokenInfoRuleIds.has(id) &&
+        (!completeMarket || (id !== "R-PRICE" && id !== "R-PROGRAMS" && id !== "R-TRADE-CAP")),
       ).map(({ id }) => [id, "not gathered yet"]),
     ),
     traderObservations,

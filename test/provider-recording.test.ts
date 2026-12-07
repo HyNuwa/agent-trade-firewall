@@ -27,6 +27,7 @@ const fakeKey = "fake-provider-credential";
 const retrievedAt = "2026-12-05T12:00:01.000Z";
 const evaluatedAt = "2026-12-05T12:00:02.000Z";
 const requestUrl = "https://pro-api.coingecko.com/api/v3/coins/bonk";
+const infoPath = `/api/v3/onchain/networks/solana/tokens/${intent.outputMint}/info`;
 const tradersPath = `/api/v3/onchain/networks/solana/tokens/${intent.outputMint}/top_traders`;
 const serverPath = fileURLToPath(new URL("../src/mcp-server.ts", import.meta.url));
 const noNetwork = 'globalThis.fetch = async () => { throw Error("unexpected network request"); };';
@@ -70,6 +71,8 @@ test("D-REPLAY / D-AUDIT: recording stores credential-free URL, status, body and
       url: requestUrl, status: 429, body: JSON.stringify({ ...body, echoed: "[REDACTED]" }),
       retrievedAt,
     }, {
+      url: `https://pro-api.coingecko.com${infoPath}`, status: 404, body: "", retrievedAt,
+    }, {
       url: `https://pro-api.coingecko.com${tradersPath}?sort=realized_pnl_usd_desc`,
       status: 404, body: "", retrievedAt,
     }],
@@ -83,10 +86,15 @@ test("D-REPLAY / R-IDENTITY: replay preserves the snapshot, freshness and verdic
   const recorded = await replay(path);
   assert.equal(live.evaluatedAt, evaluatedAt);
   assert.equal(recorded.identity?.timestamp.value, retrievedAt);
+  const asRecorded = (entries: Record<string, object | null | undefined> = {}) => Object.fromEntries(
+    Object.entries(entries).map(([field, evidence]) => [field, evidence == null ? evidence : { ...evidence, provenance: "recorded" }]),
+  );
   assert.deepEqual(recorded, {
     ...live,
     candidate: { ...live.candidate, provenance: "recorded" },
     identity: { ...live.identity, provenance: "recorded" },
+    tokenSecurity: asRecorded(live.tokenSecurity),
+    tokenMetrics: asRecorded(live.tokenMetrics),
     traderObservations: { ...live.traderObservations, provenance: "recorded" },
   });
   const liveDecision = createOfflineEvaluator(live)(intent, policy);
@@ -134,7 +142,7 @@ test("D-REPLAY: the MCP CLI records one evaluation and replays it repeatedly wit
   writeFileSync(draftPath, JSON.stringify(policy));
   const provider = `globalThis.fetch = async (_url, init) => {
     if (new Headers(init?.headers).get("x-cg-pro-api-key") !== ${JSON.stringify(fakeKey)}) throw Error("unexpected request");
-    if (new URL(_url).pathname === ${JSON.stringify(tradersPath)}) return new Response(null, { status: 404 });
+    if (${JSON.stringify([infoPath, tradersPath])}.includes(new URL(_url).pathname)) return new Response(null, { status: 404 });
     return Response.json({ platforms: { solana: ${JSON.stringify(canonicalMint)} } });
   };`;
   const [live] = await evaluateMcpCli(["--live", "--policy", draftPath, "--record", path], provider, { API_COINGECKO: fakeKey });
@@ -148,16 +156,22 @@ test("D-REPLAY: the MCP CLI records one evaluation and replays it repeatedly wit
   assert.deepEqual(second, first);
 });
 
-test("D-REPLAY: the MCP CLI replays market and informational trader Evidence with original source times", async (t) => {
+test("D-REPLAY: the MCP CLI replays market, token info and informational trader Evidence with original source times", async (t) => {
   const path = recordingPath(t);
   const draftPath = join(path, "..", "draft.json");
-  const rules = policy.rules.filter(({ id }) => id !== "R-HONEYPOT");
+  const rules = [...policy.rules, {
+    id: "R-HOLDERS", required: true, onFailure: "block", maxEvidenceAgeMs: 60_000, maxTop10HolderPercentage: 50,
+  }];
   writeFileSync(draftPath, JSON.stringify({ ...policy, rules }));
   const taker = "11111111111111111111111111111111";
   const { inputMint, outputMint } = intent;
   const mints = [inputMint, outputMint].join(",");
   const responses = {
     "/api/v3/coins/bonk": { platforms: { solana: outputMint } },
+    [infoPath]: { data: { type: "token", attributes: {
+      address: outputMint, is_honeypot: false,
+      holders: { distribution_percentage: { top_10: "32.9547" }, last_updated: "2026-12-05T11:59:59Z" },
+    } } },
     [tradersPath]: { data: { id: `solana_${outputMint}`, attributes: { traders: [{
       address: taker, realized_pnl_usd: "-1.5", total_buy_count: 2, total_sell_count: 1,
       average_buy_price_usd: "2", average_sell_price_usd: "0.5",
@@ -204,6 +218,9 @@ test("D-REPLAY: the MCP CLI replays market and informational trader Evidence wit
     traderObservations: { ...live.traderObservations, provenance: "recorded" },
     ruleResults: live.ruleResults.map((result) => ({
       ...result,
+      explanation: result.ruleId === "R-HONEYPOT"
+        ? result.explanation.replace("in the live observation", "in the recorded observation")
+        : result.explanation,
       observations: result.observations.map((observation) => ({ ...observation, provenance: "recorded" })),
     })),
   });

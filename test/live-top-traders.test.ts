@@ -54,10 +54,14 @@ const tradersResponse = (traders: unknown) => Response.json({ data: {
 } });
 
 function clients(traders: typeof globalThis.fetch) {
-  const fetch: typeof globalThis.fetch = (url, init) =>
-    String(url) === "https://pro-api.coingecko.com/api/v3/coins/bonk"
-      ? Promise.resolve(Response.json({ platforms: { solana: outputMint } }))
-      : traders(url, init);
+  const fetch: typeof globalThis.fetch = async (url, init) => {
+    const { pathname } = new URL(String(url));
+    if (pathname === "/api/v3/coins/bonk") return Response.json({ platforms: { solana: outputMint } });
+    if (pathname === `/api/v3/onchain/networks/solana/tokens/${outputMint}/info`) {
+      return new Response(null, { status: 404 });
+    }
+    return traders(url, init);
+  };
   return { coinGecko: createCoinGeckoClient({ fetch, clock, env: { API_COINGECKO: "fixture-not-an-api-key" } }), clock };
 }
 
