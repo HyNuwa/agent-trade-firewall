@@ -129,6 +129,8 @@ test("R-IDENTITY / D-SURFACES: live MCP blocks a look-alike Mint and escalates a
       assert.notEqual(response.isError, true);
       const decision = response.structuredContent as Decision;
       assert.equal(decision.mode, "live");
+      assert.equal((response.structuredContent as { attribution?: string }).attribution,
+        "Powered by CoinGecko API (https://www.coingecko.com/en/api/)");
       assert.equal(decision.verdict, verdict);
       assert.equal(decision.ruleResults[0].status, status);
       assert.deepEqual(decision.ruleResults[0].observations[1], {

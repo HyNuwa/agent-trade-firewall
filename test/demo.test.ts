@@ -231,6 +231,13 @@ test("D-DEMO: a real recorded route through an unindexed CoinGecko pool escalate
   assert.doesNotMatch(formatPromptInjectionDemo(report), /illustrative omission/i);
 });
 
+test("D-DEMO: provider demo output attributes CoinGecko; synthetic output does not", async () => {
+  const attribution = "Powered by CoinGecko API (https://www.coingecko.com/en/api/)";
+  assert.ok(formatPromptInjectionDemo(await recordedDemo()).includes(attribution));
+  const synthetic = await execFileAsync(process.execPath, [demoEntryPath, "--synthetic"], { env: demoEnv });
+  assert.ok(!synthetic.stdout.includes(attribution), "synthetic fixtures must not be attributed to CoinGecko");
+});
+
 test("R-PRICE / D-EXPLAIN: readable decimals show units while structured prices retain exact rationals", async () => {
   const report = await recordedDemo();
   const price = report.healthyContrast.decision.ruleResults.find(({ ruleId }) => ruleId === "R-PRICE");
