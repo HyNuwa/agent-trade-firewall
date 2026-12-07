@@ -286,8 +286,7 @@ export async function runProviderPromptInjectionDemo(options: DemoEvidenceOption
   const healthyDecision = await withDemoClient(healthyEvidence, (client) => callEvaluateDecision(client, healthy, timeout));
   let unknownEvidenceContrast: ProviderDemoReport["unknownEvidenceContrast"];
   if (!hasEvidenceEscalation([lookalikeDecision, youngDecision, healthyDecision]) && healthyDecision.verdict === "allow") {
-    const report = openDemoEvidence("healthy", { ...options, recordDirectory: undefined }, pacePublicOnchain);
-    const evidence = { ...report, clients: { ...report.clients, market: undefined } };
+    const evidence = openDemoEvidence("unknown-evidence", options, pacePublicOnchain);
     const decision = await withDemoClient(evidence, (client) => callEvaluateDecision(client, healthy, timeout));
     unknownEvidenceContrast = {
       scenarioId: "unknown-evidence",

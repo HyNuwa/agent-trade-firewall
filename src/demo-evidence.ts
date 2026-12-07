@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createCoinGeckoPricingClient } from "./coingecko-pricing.ts";
@@ -75,10 +75,12 @@ export function validateDemoLiveConfig({ mode, env = process.env }: DemoEvidence
   }
 }
 
-export function openDemoEvidence(id: DemoCase, options: DemoEvidenceOptions, beforeOnchainRequest?: () => Promise<void>) {
+export function openDemoEvidence(id: DemoCase | "unknown-evidence", options: DemoEvidenceOptions, beforeOnchainRequest?: () => Promise<void>) {
   const { env = process.env, recordingDirectory = demoRecordingDirectory, recordDirectory } = options;
   const recorded = options.mode === "recorded";
-  const recording = recorded ? loadProviderRecording(join(recordingDirectory, id + ".json")) : undefined;
+  const recordingPath = join(recordingDirectory, id + ".json");
+  const recording = recorded ? loadProviderRecording(id === "unknown-evidence" && !existsSync(recordingPath)
+    ? join(recordingDirectory, "healthy.json") : recordingPath) : undefined;
   const clock = recording?.clock ?? options.clock ?? (() => new Date());
   const recorder = !recorded && recordDirectory ? createProviderRecorder({ fetch: options.fetch, clock }) : undefined;
   const fetch = recording?.createFetch() ?? recorder?.fetch ?? options.fetch ?? globalThis.fetch;
@@ -92,7 +94,7 @@ export function openDemoEvidence(id: DemoCase, options: DemoEvidenceOptions, bef
   const clients: EvidenceClients = {
     mode, clock,
     coinGecko: createCoinGeckoClient(coinGeckoOptions),
-    market: takerPublicKey ? {
+    market: id !== "unknown-evidence" && takerPublicKey ? {
       jupiter: createJupiterClient({
         clock, fetch, takerPublicKey, env: publicApi || recorded ? {} : env,
         buildOptions: id === "healthy" ? { maxAccounts: 18 } : id === "young" ? { dexes: "Pump.fun" } : undefined,

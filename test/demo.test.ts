@@ -228,6 +228,8 @@ test("D-DEMO / D-REPLAY: Pro-mode megafilter selection and record/replay share e
     return recording.requestUrls.map((url) => [url, () => recording.createFetch()(url)] as const);
   }));
   const megafilter = "/onchain/pools/megafilter?networks=solana&dexes=pump-fun&sort=pool_created_at_desc";
+  let now = captured("healthy").clock();
+  let canonicalInfoRequests = 0;
   const fetch: typeof globalThis.fetch = async (url) => {
     const target = new URL(String(url));
     const locator = target.href.replace("https://pro-api.coingecko.com/api/v3", "");
@@ -237,6 +239,12 @@ test("D-DEMO / D-REPLAY: Pro-mode megafilter selection and record/replay share e
       : locator.startsWith("/coins/") ? "https://api.coingecko.com/api/v3" + locator : target.href;
     const read = responses.get(publicUrl);
     assert.ok(read, `Unexpected provider request: ${target.pathname}`);
+    if (locator.endsWith(`/tokens/${canonicalBonk}/info`) && ++canonicalInfoRequests === 2) {
+      now = new Date(now.getTime() + 5_000);
+      const payload = await (await read()).json();
+      payload.data.attributes.gt_score = 75;
+      return Response.json(payload);
+    }
     return read();
   };
   const env = {
@@ -245,7 +253,7 @@ test("D-DEMO / D-REPLAY: Pro-mode megafilter selection and record/replay share e
   };
   const recordDirectory = mkdtempSync(join(tmpdir(), "firewall-demo-"));
   t.after(() => rmSync(recordDirectory, { recursive: true, force: true }));
-  const live = await runProviderPromptInjectionDemo({ mode: "live", clock: captured("healthy").clock, fetch, env, recordDirectory });
+  const live = await runProviderPromptInjectionDemo({ mode: "live", clock: () => now, fetch, env, recordDirectory });
   assert.equal(live.mode, "live");
   assert.equal(live.discovery.status, "observed");
   assert.equal(live.discovery.source.locator, "https://pro-api.coingecko.com/api/v3" + megafilter);
@@ -259,6 +267,17 @@ test("D-DEMO / D-REPLAY: Pro-mode megafilter selection and record/replay share e
     assert.equal(replayDecision.verdict, liveDecision.verdict);
     assert.equal(replayDecision.evaluatedAt, liveDecision.evaluatedAt);
   }
+  const contrast = live.unknownEvidenceContrast?.decision;
+  const replayContrast = replay.unknownEvidenceContrast?.decision;
+  assert.ok(contrast && replayContrast);
+  assert.notEqual(contrast.evaluatedAt, live.healthyContrast.decision.evaluatedAt);
+  assert.equal(replayContrast.evaluatedAt, contrast.evaluatedAt);
+  const trustResult = (decision: typeof contrast) => decision.ruleResults.find(({ ruleId }) => ruleId === "R-TRUST");
+  assert.match(trustResult(contrast)?.explanation ?? "", /75 GT score points/);
+  assert.deepEqual(trustResult(replayContrast), {
+    ...trustResult(contrast),
+    observations: trustResult(contrast)?.observations.map((observation) => ({ ...observation, provenance: "recorded" })),
+  });
 });
 
 test("D-DEMO: unavailable Pro discovery falls back with an explicit recorded label and reason", async () => {
