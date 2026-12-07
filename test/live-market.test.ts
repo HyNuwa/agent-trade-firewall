@@ -33,7 +33,7 @@ const buildPath = "/swap/v2/build";
 const orderPath = "/swap/v2/order";
 const common = { required: true, onFailure: "block", maxEvidenceAgeMs: 60_000 } as const;
 
-function approved(allowedProgramIds = programIds, maxSpendMicroUsd = 2_000_000, extraRules: readonly AdditionalRule[] = []) {
+function approved(allowedProgramIds = programIds, maxSpendMicroUsd = 2_000_000, extraRules: readonly AdditionalRule[] = [], allowedVenues?: readonly string[]) {
   const draft = {
     schemaVersion: 1, revision: "test-live-market",
     scope: { mode: "synthetic", network: "solana", walletRef: intent.walletRef },
@@ -41,7 +41,7 @@ function approved(allowedProgramIds = programIds, maxSpendMicroUsd = 2_000_000, 
       { id: "R-IDENTITY", ...common },
       { id: "R-PRICE", ...common, maxDeviationBps: 100 },
       { id: "R-TRADE-CAP", ...common, maxSpendMicroUsd },
-      { id: "R-PROGRAMS", ...common, allowedProgramIds },
+      { id: "R-PROGRAMS", ...common, allowedProgramIds, ...(allowedVenues ? { allowedVenues } : {}) },
       ...extraRules,
     ],
   } satisfies DraftPolicy;
@@ -49,7 +49,7 @@ function approved(allowedProgramIds = programIds, maxSpendMicroUsd = 2_000_000, 
   return lifecycle.approve(lifecycle.review(draft));
 }
 
-const poolPath = `/onchain/networks/solana/tokens/${outputMint}/pools`;
+const poolPath = "/onchain/networks/solana/pools/multi/";
 const pool = "5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAWJ5egDHcoR";
 const otherPool = "9W959DqEETiGZocYWCQPaJ6sBmUzgfxXfqGeTEdp3aQP";
 const poolRuleIds = ["R-LIQUIDITY", "R-SIZE", "R-AGE"] as const;
@@ -65,7 +65,7 @@ function poolPolicy(subject: "pool" | "token" = "pool") {
 function poolRow(address: string, reserve: unknown, createdAt: unknown = "2026-12-05T23:59:00Z") {
   return { id: `solana_${address}`, type: "pool", attributes: {
     address, reserve_in_usd: reserve, pool_created_at: createdAt,
-  } };
+  }, relationships: { quote_token: { data: { id: `solana_${outputMint}` } } } };
 }
 
 function poolFetch(route: unknown, poolResponse: () => Response = () => Response.json({ data: [
@@ -74,14 +74,14 @@ function poolFetch(route: unknown, poolResponse: () => Response = () => Response
   return async (url) => {
     const { pathname } = new URL(String(url));
     if (pathname === buildPath) return Response.json({ ...build(), routePlan: route });
-    if (pathname === "/api/v3" + poolPath) return poolResponse();
+    if (pathname === "/api/v3" + poolPath + [...new Set((route as { swapInfo: { ammKey: string } }[]).map(({ swapInfo }) => swapInfo.ammKey))].join(",")) return poolResponse();
     return fakeFetch(url);
   };
 }
 
-const step = (ammKey: string) => ({ swapInfo: { ammKey } });
+const step = (ammKey: string, label = "Whirlpool") => ({ swapInfo: { ammKey, label } });
 
-test("R-LIQUIDITY / R-SIZE / R-AGE: a single routed pool uses only its output Mint pool Evidence", async () => {
+test("R-LIQUIDITY / R-SIZE / R-AGE: a single routed pool uses Evidence looked up by address", async () => {
   const { snapshot, decision, status } = await run(poolFetch([step(pool)]), { policy: poolPolicy() });
   const timestamp = { meaning: "retrieved-at", value: clock().toISOString() };
   assert.deepEqual(snapshot.route, {
@@ -94,11 +94,11 @@ test("R-LIQUIDITY / R-SIZE / R-AGE: a single routed pool uses only its output Mi
     provenance: "live", timestamp, status: "observed",
   };
   assert.deepEqual(snapshot.poolReserves, [{
-    ...observation, source: { provider: "CoinGecko", locator: poolPath, field: "reserve_in_usd" },
+    ...observation, source: { provider: "CoinGecko", locator: poolPath + pool, field: "reserve_in_usd" },
     value: "200000000", unit: "micro-usd",
   }]);
   assert.deepEqual(snapshot.poolCreations, [{
-    ...observation, source: { provider: "CoinGecko", locator: poolPath, field: "pool_created_at" },
+    ...observation, source: { provider: "CoinGecko", locator: poolPath + pool, field: "pool_created_at" },
     value: "2026-12-05T23:59:00.000Z",
   }]);
   for (const rule of poolRuleIds) assert.equal(status[rule], "pass");
@@ -128,7 +128,7 @@ test("R-LIQUIDITY / R-SIZE / R-AGE: multi-pool routes retain only matched route 
 });
 
 test("R-LIQUIDITY / R-SIZE / R-AGE: an unmatched route pool produces unavailable Evidence, never a substitute", async () => {
-  const { snapshot, status, decision } = await run(poolFetch([step(pool)], () =>
+  const { snapshot, status, decision } = await run(poolFetch([step(pool, "Scorch")], () =>
     Response.json({ data: [poolRow(otherPool, "9000000")] }),
   ), { policy: poolPolicy() });
   for (const entries of [snapshot.poolReserves, snapshot.poolCreations]) {
@@ -137,6 +137,8 @@ test("R-LIQUIDITY / R-SIZE / R-AGE: an unmatched route pool produces unavailable
     assert.equal(evidence.subject.poolAddress, pool);
     assert.equal(evidence.status, "unavailable");
     assert.match(evidence.reason, /not returned/);
+    assert.match(evidence.reason, new RegExp(pool));
+    assert.match(evidence.reason, /Scorch/);
   }
   for (const rule of poolRuleIds) assert.equal(status[rule], "unknown");
   assert.equal(decision.verdict, "escalate");
@@ -151,6 +153,19 @@ test("R-AGE: the routed pool creation timestamp cannot establish token age", asy
   assert.match(rule.missingEvidence, /pool creation does not establish token age/);
   assert.deepEqual(rule.observations, []);
   assert.equal(status["R-LIQUIDITY"], "pass");
+  assert.equal(decision.verdict, "escalate");
+});
+
+test("R-LIQUIDITY / R-SIZE / R-AGE: a matching address with a different Mint is unavailable", async () => {
+  const row = poolRow(pool, "200");
+  row.relationships.quote_token.data.id = `solana_${inputMint}`;
+  const { snapshot, status, decision } = await run(poolFetch([step(pool)], () => Response.json({ data: [row] })),
+    { policy: poolPolicy() });
+  for (const evidence of [snapshot.poolReserves?.[0], snapshot.poolCreations?.[0]]) {
+    assert.equal(evidence?.status, "unavailable");
+    assert.match(evidence.reason, /does not identify the routed Mint/);
+  }
+  for (const rule of poolRuleIds) assert.equal(status[rule], "unknown");
   assert.equal(decision.verdict, "escalate");
 });
 
@@ -546,6 +561,40 @@ test("R-PRICE: low-priced Quote outside tolerance blocks even if both prices rou
   assert.equal(snapshot.referencePrice.value, "1");
   assert.equal(status["R-PRICE"], "fail");
   assert.equal(decision.verdict, "block");
+});
+
+test("R-PRICE: pump.fun-scale prices below one micro-USD compare as exact rationals", async () => {
+  for (const [reference, expected] of [["0.0000001", "pass"], ["0.000000103", "fail"]] as const) {
+    const { snapshot, status } = await run(async (url) => new URL(String(url)).pathname.startsWith(pricePath)
+      ? Response.json({ data: { attributes: { token_prices: { [inputMint]: "0.00002", [outputMint]: reference } } } })
+      : fakeFetch(url));
+    assert.equal(snapshot.quote?.status, "observed");
+    assert.deepEqual(snapshot.quote.exactValue, { numerator: "1", denominator: "10" });
+    assert.equal(status["R-PRICE"], expected);
+  }
+});
+
+test("R-PROGRAMS: Approved Policy requests Jupiter venues and never passes an outside or unclassified venue", async () => {
+  for (const invalid of [[], ["Whirlpool,Scorch"], ["Whirlpool", "Whirlpool"]]) {
+    assert.throws(() => approved(programIds, 2_000_000, [], invalid), /allowedVenues/);
+  }
+  for (const [routePlan, expected] of [
+    [[step(pool)], "pass"],
+    [[step(pool), step(otherPool, "Scorch")], "fail"],
+    [[{ swapInfo: { ammKey: pool } }], "unknown"],
+  ] as const) {
+    let requested: string | null | undefined;
+    const { snapshot, status, decision } = await run(async (url) => {
+      const target = new URL(String(url));
+      if (target.pathname !== buildPath) return fakeFetch(url);
+      requested = target.searchParams.get("dexes");
+      return Response.json({ ...build(), routePlan });
+    }, { policy: approved(programIds, 2_000_000, [], ["Whirlpool", "Raydium"]) });
+    assert.equal(requested, "Whirlpool,Raydium");
+    assert.deepEqual(snapshot.programs?.requestedVenues, ["Whirlpool", "Raydium"]);
+    assert.equal(status["R-PROGRAMS"], expected);
+    assert.equal(decision.verdict, { pass: "allow", fail: "block", unknown: "escalate" }[expected]);
+  }
 });
 
 for (const [name, response, reason] of [

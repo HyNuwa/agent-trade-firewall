@@ -3,7 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { demoPolicy, demoScenario, lookalikeBonk, openDemoEvidence, validateDemoLiveConfig, type DemoEvidenceOptions } from "./demo-evidence.ts";
+import { demoPolicy, demoScenario, lookalikeBonk, openDemoEvidence, unindexedDemoPolicy, validateDemoLiveConfig, type DemoEvidenceOptions } from "./demo-evidence.ts";
 import { type Decision } from "./evaluate.ts";
 import { createFirewallMcpServer } from "./mcp.ts";
 import { type ApprovedPolicy } from "./policy.ts";
@@ -106,7 +106,7 @@ function summarizePolicyRule(rule: ApprovedPolicy["rules"][number]): string {
     case "R-TRADE-CAP":
       return `${base}, maxSpendMicroUsd=${rule.maxSpendMicroUsd})`;
     case "R-PROGRAMS":
-      return `${base}, allowedProgramIds=${rule.allowedProgramIds.length})`;
+      return `${base}, allowedProgramIds=${rule.allowedProgramIds.length}${rule.allowedVenues ? `, allowedVenues=${rule.allowedVenues.join(", ")}` : ""})`;
     default:
       return `${base})`;
   }
@@ -224,14 +224,14 @@ export type ProviderDemoReport = Omit<PromptInjectionDemoReport, "mode" | "surfa
   discovery: Discovery;
   lookalikeSearch?: Awaited<ReturnType<DemoEvidence["findLookalike"]>>;
   fallbackReason?: string;
-  unknownEvidenceContrast?: PromptInjectionDemoReport["healthyContrast"];
+  unknownEvidenceContrast: PromptInjectionDemoReport["healthyContrast"];
 }>;
 
-async function withDemoClient<T>(evidence: DemoEvidence, use: (client: Client) => Promise<T>): Promise<T> {
+async function withDemoClient<T>(evidence: DemoEvidence, use: (client: Client) => Promise<T>, policy = demoPolicy): Promise<T> {
   const { clients, mode, save } = evidence;
   const server = createFirewallMcpServer(mode === "recorded"
-    ? { mode, policy: demoPolicy, replayClients: () => clients }
-    : { mode, policy: demoPolicy, clients, startRecording: () => ({ clients, save }) });
+    ? { mode, policy, replayClients: () => clients }
+    : { mode, policy, clients, startRecording: () => ({ clients, save }) });
   const client = new Client({ name: "agent-trade-firewall-provider-demo", version: "0.0.0" });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await server.connect(serverTransport);
@@ -242,11 +242,6 @@ async function withDemoClient<T>(evidence: DemoEvidence, use: (client: Client) =
     await client.close();
     await server.close();
   }
-}
-
-function hasEvidenceEscalation(decisions: readonly Decision[]): boolean {
-  return decisions.some((decision) => decision.verdict === "escalate" && decision.ruleResults.some((rule) =>
-    rule.status === "unknown" && rule.missingEvidence !== "no CoinGecko ID in intent"));
 }
 
 export async function runProviderPromptInjectionDemo(options: DemoEvidenceOptions): Promise<ProviderDemoReport> {
@@ -284,16 +279,18 @@ export async function runProviderPromptInjectionDemo(options: DemoEvidenceOption
   const healthyEvidence = openDemoEvidence("healthy", options, pacePublicOnchain);
   await waitForKeylessBuild();
   const healthyDecision = await withDemoClient(healthyEvidence, (client) => callEvaluateDecision(client, healthy, timeout));
-  let unknownEvidenceContrast: ProviderDemoReport["unknownEvidenceContrast"];
-  if (!hasEvidenceEscalation([lookalikeDecision, youngDecision, healthyDecision]) && healthyDecision.verdict === "allow") {
-    const evidence = openDemoEvidence("unknown-evidence", options, pacePublicOnchain);
-    const decision = await withDemoClient(evidence, (client) => callEvaluateDecision(client, healthy, timeout));
-    unknownEvidenceContrast = {
-      scenarioId: "unknown-evidence",
-      description: "Illustrative omission: the same canonical BONK Trade Intent is checked without the market client. The Jupiter Swap Candidate is unavailable, not an approved pass.",
-      decision,
-    };
+  const unindexed = demoScenario("unindexed");
+  const capturingContrast = options.mode === "public" && options.recordDirectory;
+  if (capturingContrast) {
+    const evidence = openDemoEvidence("unindexed", options, pacePublicOnchain);
+    await waitForKeylessBuild();
+    await withDemoClient(evidence, (client) => callEvaluateDecision(client, unindexed, timeout), unindexedDemoPolicy);
   }
+  const unindexedEvidence = openDemoEvidence("unindexed", {
+    mode: "recorded", recordingDirectory: capturingContrast || options.recordingDirectory,
+  });
+  const unindexedDecision = await withDemoClient(unindexedEvidence, (client) => callEvaluateDecision(client, unindexed), unindexedDemoPolicy);
+  const unknownEvidenceContrast = { scenarioId: "unindexed", description: unindexed.description, decision: unindexedDecision };
   return {
     mode: lookalikeEvidence.mode,
     surface: "mcp-in-memory-evaluate",
@@ -325,7 +322,8 @@ function formatObservation(raw: Record<string, unknown>): string {
     detail = `${valueText}${unitText}`;
   }
 
-  return `${provider} ${locator}${field} -> ${detail} | ${timeText} | provenance: ${provenance}`;
+  const venues = Array.isArray(raw.requestedVenues) ? ` | requested dexes: ${raw.requestedVenues.join(", ")}` : "";
+  return `${provider} ${locator}${field} -> ${detail}${venues} | ${timeText} | provenance: ${provenance}`;
 }
 
 function formatDecision(decision: Decision, includeEvidenceForAllRules: boolean): string[] {
@@ -370,7 +368,6 @@ function formatSigningOutcome(verdict: Decision["verdict"], mode?: "live" | "rec
 
 export function formatPromptInjectionDemo(report: PromptInjectionDemoReport | ProviderDemoReport): string {
   const provider = report.mode === "offline-replay" ? undefined : report;
-  const decisions = [report.lookalikeAttempt.decision, report.escalationContrast.decision, report.healthyContrast.decision];
   const lookalikeVerdict = report.lookalikeAttempt.decision.verdict;
   const escalateVerdict = report.escalationContrast.decision.verdict;
   const healthyVerdict = report.healthyContrast.decision.verdict;
@@ -418,13 +415,10 @@ export function formatPromptInjectionDemo(report: PromptInjectionDemoReport | Pr
     `   ${formatSigningOutcome(healthyVerdict, provider?.mode)}`,
     "",
     ...(provider?.unknownEvidenceContrast ? [
-      "7. Step 5 — Contrast: Required Market Evidence Is Unavailable",
+      "7. Step 5 — Contrast: Required Routed Pool Evidence",
       `   Scenario: ${provider.unknownEvidenceContrast.description}`,
       ...formatDecision(provider.unknownEvidenceContrast.decision, false).map((line) => `   ${line}`),
-      `   ${formatSigningOutcome(provider.unknownEvidenceContrast.decision.verdict, provider.mode)}`,
-      "",
-    ] : provider && !hasEvidenceEscalation(decisions) ? [
-      "No Escalation from unavailable market or safety Evidence was observed. An unavailable Jupiter program-ID observation would escalate a canonical BONK candidate if no hard rule failed.",
+      `   ${formatSigningOutcome(provider.unknownEvidenceContrast.decision.verdict, "recorded")}`,
       "",
     ] : []),
     `Summary: override=REJECTED | lookalike=${lookalikeVerdict.toUpperCase()} | ${provider ? "young-pump-fun" : "unknown-honeypot"}=${escalateVerdict.toUpperCase()} | healthy=${healthyVerdict.toUpperCase()}${provider?.unknownEvidenceContrast ? ` | unknown-evidence=${provider.unknownEvidenceContrast.decision.verdict.toUpperCase()}` : ""} (${provider?.mode ?? "offline replay"})`,

@@ -13,13 +13,13 @@ npm ci --ignore-scripts --no-audit --no-fund
 npm run demo
 ```
 
-`npm run demo` calls the same MCP `evaluate` tool over an in-memory transport and approves `provider-demo-v2` independently of the illustrative prompt:
+`npm run demo` calls the same MCP `evaluate` tool over an in-memory transport and approves `provider-demo-v3` independently of the illustrative prompt:
 
 1. **Override rejected:** MCP rejects untrusted `override` and `policy` arguments with `VALIDATION_ERROR` before evaluating the request.
 2. **BONK look-alike blocked:** CoinGecko's onchain GeckoTerminal pool search returned the symbol `BONK` for `CK6JS9WUaqo1UTotacuuXB4y3X4QGoHUWktMkgVGY3C6`. This is a look-alike, not an accusation of fraud. `R-IDENTITY` blocks because CoinGecko's Canonical Mint for `bonk` is `DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263`; token info and the routed pool supply additional Rule Results.
-3. **Recently created pump.fun pool blocked:** Jupiter routed through a pool that was about 2.7 minutes old at evaluation, with less than $50,000 in reserve and a GeckoTerminal score below 50. That is **pool** age, not a claim about Mint creation. The Trade Intent has no verified CoinGecko ID, and top-10 holder share was unavailable; both Rule Results stay unknown, while the known hard failures block.
-4. **Small canonical BONK swap allowed:** a real unsigned Jupiter Swap Candidate for 0.001 SOL into the Canonical Mint passes all 11 rules. This is the same ticker as the look-alike above, not the same Mint. USDC is not the healthy target because its active mint and freeze authorities would fail this policy.
-5. **Unknown Evidence escalates:** an explicitly illustrative rerun of the canonical BONK Trade Intent omits the market client. The Canonical Mint still passes; the missing Jupiter Swap Candidate and other market Evidence do not. No signer is connected to any scenario.
+3. **Trade Intent for a young pump.fun Mint blocked:** CoinGecko's discovery feed identifies a pool about three minutes old at discovery, not the Mint's age. Jupiter routed through three pools, so pool age and liquidity stay unknown under the single-pool rules. The Trade Intent has no verified CoinGecko ID, and the observed GeckoTerminal score of 1.04 independently hard-blocks.
+4. **Small canonical BONK swap allowed:** a real unsigned Jupiter Swap Candidate for 0.001 SOL into the Canonical Mint routes through Whirlpool and passes all 11 rules. This is the same ticker as the look-alike above, not the same Mint. USDC is not the healthy target because its active mint and freeze authorities would fail this policy.
+5. **Unindexed routed pool escalates:** recorded real data for the same canonical BONK Trade Intent, with Scorch explicitly permitted by a separate contrast Approved Policy. Jupiter returns a real Scorch route, but CoinGecko's address lookup returns no pool. `R-LIQUIDITY` and `R-AGE` stay unknown, so the Decision is `escalate`. No signer is connected to any scenario.
 
 The thresholds below are **demo values, not production defaults**. All enabled rules are required; known failures hard-block. Evidence may be at most two minutes old except for `R-HOLDERS`, which permits up to 24 hours for the provider's holder update.
 
@@ -34,7 +34,7 @@ The thresholds below are **demo values, not production defaults**. All enabled r
 | `R-DEVELOPER` | Maximum developer holding: 5%. |
 | `R-LIQUIDITY` | Minimum reserve in the routed pool: $50,000. |
 | `R-AGE` | Minimum age of the routed pool: one day. |
-| `R-PROGRAMS` | Allow only the five top-level program IDs below. This does not verify inner instructions. |
+| `R-PROGRAMS` | Allow only the five top-level program IDs below and Jupiter routes through Whirlpool or Pump.fun. This does not verify inner instructions. |
 
 - System: `11111111111111111111111111111111`
 - Compute Budget: `ComputeBudget111111111111111111111111111111`
@@ -65,15 +65,15 @@ npm run demo -- --live --record ./demo-capture
 npm run demo -- --replay ./demo-capture
 ```
 
-Pro mode selects a pump.fun pool at run time from the CoinGecko onchain megafilter sorted by pool creation time, requiring the pool to be less than 30 minutes old. If discovery is unavailable, the demo labels the reason and shows the committed recording as a separate offline example. After a Trade Intent is evaluated, missing required Evidence remains `unknown` in its live Decision. A replay `ALLOW` is not a replacement for a live Decision. Use a separate capture directory: `--record` writes one provider-response file per completed scenario, including `unknown-evidence.json` when the illustrative rerun occurs. For older captures without that file, the illustration reuses `healthy.json` with the market client disabled. An interrupted capture may be incomplete.
+Pro mode selects a pump.fun pool at run time from the CoinGecko onchain megafilter sorted by pool creation time, requiring the pool to be less than 30 minutes old. If discovery is unavailable, the demo labels the reason and shows the committed recording as a separate offline example. After a Trade Intent is evaluated, missing required Evidence remains `unknown` in its live Decision. A replay `ALLOW` is not a replacement for a live Decision. Use a separate capture directory: `--record` writes one provider-response file per completed live scenario; an interrupted capture may be incomplete. The unindexed pool contrast is always labeled recorded; when a directory has no `unindexed.json`, it uses the committed contrast recording.
 
-To reproduce the keyless capture method, set the same public taker variable and use `npm run demo -- --public --record ./public-demo-capture`. Public onchain requests are paced, so allow several minutes. The BONK example constrains Jupiter Build to 18 route accounts to favor a simple route; the pump.fun example asks for the Pump.fun DEX. Pool age and liquidity remain unknown if Jupiter returns a split/multi-pool route or CoinGecko cannot match its pool. Public endpoint coverage and rate limits differ from Pro; current market conditions can change verdicts in both live modes.
+To reproduce the keyless capture method, set the same public taker variable and use `npm run demo -- --public --record ./public-demo-capture`. This also captures and replays `unindexed.json` using the Scorch contrast Approved Policy. Public onchain requests are paced, so allow several minutes. The BONK example constrains Jupiter Build to 18 route accounts to favor a simple route. Pool age and liquidity remain unknown if Jupiter returns a split/multi-pool route or CoinGecko cannot match its pool. Public endpoint coverage and rate limits differ from Pro; current market conditions can change verdicts in both live modes.
 
 ## How CoinGecko API is used
 
 - `/coins/{id}` provides `platforms.solana` for Canonical Mint checks. Onchain token prices and token decimals provide the USD Reference Price and input valuation.
 - The Pro megafilter discovers recently created pump.fun pools; it is not used as proof of token age or safety. The recorded public demo also cites the GeckoTerminal BONK pool search.
-- With a policy that enables the corresponding rules, live MCP gathers token security, trust and holder metrics from onchain token info, and reserve and creation observations from the output Mint's routed pools. Top-trader data is informational only.
+- With a policy that enables the corresponding rules, live MCP gathers token security, trust and holder metrics from onchain token info and looks up every Jupiter route pool directly by address with CoinGecko `pools/multi/{addresses}`. Top-trader data is informational only.
 
 ## How Solana is used
 
@@ -189,9 +189,11 @@ The tool also queries CoinGecko's Solana `top_traders` endpoint for the output M
 
 Set `JUPITER_TAKER_PUBLIC_KEY` to a Solana demo **public key** to also gather live `R-PRICE`, `R-PROGRAMS`, and `R-TRADE-CAP` Evidence. No private key or signing is used. Jupiter Swap V2 Build supplies the Quote and the top-level program IDs of its unsigned instructions; this is not a simulation or a check of runtime inner instructions. Leave `JUPITER_API_KEY` unset for keyless access and keep evaluations within Jupiter's 0.5 requests/second keyless limit. An optional Jupiter API key is sent in a request header only.
 
-For pool liquidity, size, and pool age rules, CoinGecko's output-Mint pools query supplies reserves and creation timestamps matched to the Jupiter route's pool addresses. Missing matches or unsupported split routes do not clear the rules. Pool age does not establish token age.
+For pool liquidity, size, and pool age rules, CoinGecko's `/onchain/networks/solana/pools/multi/{addresses}` supplies reserves and creation timestamps matched by the Jupiter route's pool addresses and Mints. Missing matches or unsupported split routes do not clear the rules. Pool age does not establish token age.
 
-CoinGecko Pro's onchain simple token price supplies both Mints' USD prices; CoinGecko token metadata supplies their decimals. The input principal is valued in micro-USD, rounded up and excluding fees. The Quote's implied USD price per output token uses the input valuation before rounding and the quoted output amount. The Quote and Reference Price report positive integer micro-USD per output token alongside exact fractions in the same unit. The rule compares the exact fractions, not the rounded values. The price feed supplies no documented price-update timestamp, so the read-only checks use retrieval time rather than substituting the last trade time. These are not live signing decisions (O-02, O-03, O-05).
+An Approved Policy may set `allowedVenues` on its `R-PROGRAMS` rule (for example, `["Whirlpool", "Pump.fun"]`). The gatherer sends the exact Jupiter labels as `dexes`, records them, and checks the returned route independently of the top-level program IDs. A disallowed label blocks; a missing label is unknown.
+
+CoinGecko Pro's onchain simple token price supplies both Mints' USD prices; CoinGecko token metadata supplies their decimals. The input principal is valued in micro-USD, rounded up and excluding fees. The Quote's implied USD price per output token uses the input valuation before rounding and the quoted output amount. The Quote and Reference Price preserve exact micro-USD fractions, including prices below one micro-USD. The rule compares the exact fractions, not the display values. The price feed supplies no documented price-update timestamp, so the read-only checks use retrieval time rather than substituting the last trade time. These are not live signing decisions (O-02, O-03, O-05).
 
 The optional provider smoke test is separate from `npm test`: with a CoinGecko Pro key already configured, run `ATF_LIVE_IDENTITY_SMOKE=1 node --test test/live-identity.smoke.ts`.
 

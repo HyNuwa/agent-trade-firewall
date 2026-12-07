@@ -1,4 +1,5 @@
 import { type EvidenceSnapshot } from "./evaluate.ts";
+import { type RoutedPool } from "./jupiter.ts";
 import { isSolanaProgramId as isSolanaAddress, isTokenMetricValue } from "./policy.ts";
 import { getProviderJson, object, unavailable } from "./provider-json.ts";
 
@@ -52,7 +53,7 @@ function poolCreationTime(value: unknown) {
 export type CoinGeckoClient = {
   getCanonicalMint(coinGeckoId: string): Promise<IdentityEvidence>;
   getTokenInfo(outputMint: string): Promise<TokenInfo>;
-  getRoutePools(outputMint: string, poolAddresses: readonly string[]): Promise<PoolInfo>;
+  getRoutePools(outputMint: string, route: readonly RoutedPool[]): Promise<PoolInfo>;
   getTopTraders(outputMint: string): Promise<TraderEvidence>;
 };
 
@@ -129,23 +130,39 @@ export function createCoinGeckoClient(options: CoinGeckoOptions = {}): CoinGecko
   }
 
   return {
-    async getRoutePools(outputMint, poolAddresses) {
-      const locator = `/onchain/networks/solana/tokens/${encodeURIComponent(outputMint)}/pools`;
-      const { outcome, timestamp } = await requestJson(locator);
-      const data = outcome.status === "observed" ? object(outcome.value)?.data : undefined;
-      const rows = Array.isArray(data) ? data.map(object) : [];
-      const requestFailure = outcome.status === "unavailable" ? outcome
-        : !Array.isArray(data) ? unavailable("CoinGecko token pools data is missing or malformed.") : undefined;
+    async getRoutePools(outputMint, route) {
+      const poolAddresses = [...new Set(route.map(({ poolAddress }) => poolAddress))];
+      const lookups = await Promise.all(Array.from({ length: Math.ceil(poolAddresses.length / 30) }, async (_, index) => {
+        const addresses = poolAddresses.slice(index * 30, (index + 1) * 30);
+        const locator = `/onchain/networks/solana/pools/multi/${addresses.join(",")}`;
+        const { outcome, timestamp } = await requestJson(locator);
+        return { addresses, locator, outcome, timestamp };
+      }));
       const poolReserves = [];
       const poolCreations = [];
-      for (const poolAddress of new Set(poolAddresses)) {
-        const subject = { network: "solana", tokenAddress: outputMint, poolAddress } as const;
+      const subjects = new Set<string>();
+      for (const step of route) {
+        const { poolAddress, label } = step;
+        const tokenAddress = step.outputMint ?? outputMint;
+        const subjectKey = `${poolAddress}:${tokenAddress}`;
+        if (subjects.has(subjectKey)) continue;
+        subjects.add(subjectKey);
+        const { locator, outcome, timestamp } = lookups.find(({ addresses }) => addresses.includes(poolAddress))!;
+        const data = outcome.status === "observed" ? object(outcome.value)?.data : undefined;
+        const rows = Array.isArray(data) ? data.map(object) : [];
+        const subject = { network: "solana", tokenAddress, poolAddress } as const;
         const matches = rows.filter((row) => row?.type === "pool" && row.id === `solana_${poolAddress}` &&
           object(row.attributes)?.address === poolAddress);
         const attributes = matches.length === 1 ? object(matches[0]?.attributes) : undefined;
-        const failure = requestFailure ?? (!attributes ? unavailable(matches.length > 1
-          ? "CoinGecko returned multiple rows for the routed pool."
-          : "The routed pool was not returned by the candidate Mint's CoinGecko pools query.") : undefined);
+        const relationships = object(matches[0]?.relationships);
+        const matchesMint = ["base_token", "quote_token"].some((side) =>
+          object(object(relationships?.[side])?.data)?.id === `solana_${tokenAddress}`);
+        const routed = `Routed pool ${poolAddress} (venue: ${label ?? "unknown"})`;
+        const reason = outcome.status === "unavailable" ? outcome.reason
+          : !Array.isArray(data) ? "CoinGecko pool lookup data is missing or malformed."
+          : !attributes ? (matches.length > 1 ? "multiple rows returned by CoinGecko." : "not returned by CoinGecko.")
+          : !matchesMint ? `CoinGecko pool does not identify the routed Mint ${tokenAddress}.` : undefined;
+        const failure = reason ? unavailable(`${routed}: ${reason}`) : undefined;
         poolReserves.push({
           subject, provenance, timestamp,
           source: { provider: "CoinGecko", locator, field: "reserve_in_usd" } as const,

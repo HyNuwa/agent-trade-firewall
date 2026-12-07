@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import {
   isSolanaProgramId,
   isTokenMetricValue,
+  isVenueLabel,
   requireApprovedPolicy,
   type AdditionalRule,
   type AgeRule,
@@ -111,6 +112,8 @@ type ProgramEvidence = {
   source: { provider: "fixture"; locator: string } | JupiterSource;
   timestamp: EvidenceTimestamp<"programs-observed-at">;
   provenance: EvidenceProvenance;
+  requestedVenues?: readonly string[];
+  routedVenues?: readonly (string | null)[];
 } & (
   | { status: "observed"; value: readonly string[]; unit: "solana-program-ids"; coverage: "complete" | "partial" }
   | { status: "unavailable"; reason: string }
@@ -353,8 +356,8 @@ function priceIssue(
     return hasText(evidence.reason) ? evidence.reason : `The ${label} is unavailable.`;
   }
   if (evidence.status !== "observed" || evidence.unit !== "micro-usd-per-output-token" ||
-    !hasText(evidence.value) || !/^[1-9]\d*$/.test(evidence.value)) {
-    return `The ${label} must have a positive integer price in micro-USD per output token; value or unit is unusable.`;
+    !hasText(evidence.value) || !(evidence.provenance === "synthetic" ? /^[1-9]\d*$/ : /^[1-9]\d*(?:\/[1-9]\d*)?$/).test(evidence.value)) {
+    return `The ${label} must have a positive price in micro-USD per output token; value or unit is unusable.`;
   }
 }
 
@@ -548,7 +551,6 @@ function routedPool(snapshot: EvidenceSnapshot, intent: TradeIntent, maxAgeMs: n
   const { pool, route } = routed;
   const { candidate, poolReserves = [], evaluatedAt } = snapshot;
   const routeOnly = (issue: string) => ({ issue, observations: [route] });
-  // The same pool also appears in other tokens' pools queries; only the candidate token's query is evidence here.
   const matches = poolReserves.filter((reserve) => reserve.subject?.network === intent.network &&
     reserve.subject.poolAddress === pool && reserve.subject.tokenAddress === candidate.value);
   if (matches.length === 0) {
@@ -559,12 +561,14 @@ function routedPool(snapshot: EvidenceSnapshot, intent: TradeIntent, maxAgeMs: n
   }
   const [reserve] = matches;
   const withReserve = (issue: string) => ({ issue, observations: [route, reserve] });
-  if (reserve.source?.provider !== "CoinGecko" ||
-    reserve.source.locator !== `/onchain/networks/solana/tokens/${encodeURIComponent(candidate.value)}/pools` ||
-    reserve.source.field !== "reserve_in_usd") {
-    return withReserve(`The reserve for pool ${pool} does not come from the candidate token's CoinGecko pools query.`);
-  }
   const synthetic = route.provenance === "synthetic";
+  if (reserve.source?.provider !== "CoinGecko" ||
+    reserve.source.locator !== (synthetic ? `/onchain/networks/solana/tokens/${encodeURIComponent(candidate.value)}/pools`
+      : `/onchain/networks/solana/pools/multi/${pool}`) ||
+    reserve.source.field !== "reserve_in_usd") {
+    return withReserve(synthetic ? `The reserve for pool ${pool} does not come from the candidate token's CoinGecko pools query.`
+      : `The reserve for pool ${pool} does not come from the CoinGecko pool address lookup.`);
+  }
   if (reserve.provenance !== route.provenance ||
     reserve.timestamp?.meaning !== (synthetic ? "fixture-retrieved-at" : "retrieved-at")) {
     return withReserve(synthetic ? "The pool reserve lacks synthetic provenance or retrieval time metadata."
@@ -707,9 +711,26 @@ function programsResult(
   if (programs.coverage !== "complete" || programs.value.length === 0) {
     return unknown("The candidate's transaction program set is empty or incomplete.");
   }
+  const allowedVenues = rule.allowedVenues;
+  let venueExplanation = "";
+  if (allowedVenues) {
+    const venues = programs.routedVenues;
+    if (!Array.isArray(venues) || venues.length === 0) return unknown("Jupiter did not identify the routed venues.");
+    const outside = [...new Set(venues.filter((label) => isVenueLabel(label) && !allowedVenues.includes(label)))];
+    if (outside.length) return {
+      ...base, status: "fail", severity: "hard",
+      explanation: `Routed venues [${outside.join(", ")}] are outside the approved venue list [${allowedVenues.join(", ")}].`,
+    };
+    if (!venues.every(isVenueLabel)) return unknown("Jupiter did not classify every routed venue.");
+    if (!Array.isArray(programs.requestedVenues) || programs.requestedVenues.length !== allowedVenues.length ||
+      !allowedVenues.every((label, index) => programs.requestedVenues?.[index] === label)) {
+      return unknown("Jupiter Build Evidence does not identify the approved venue restriction as requested.");
+    }
+    venueExplanation = ` All routed venues [${venues.join(", ")}] are in the approved venue list [${allowedVenues.join(", ")}].`;
+  }
   return {
     ...base, status: "pass",
-    explanation: `All candidate program IDs [${programs.value.join(", ")}] are in the approved allowlist [${allowlist}].`,
+    explanation: `All candidate program IDs [${programs.value.join(", ")}] are in the approved allowlist [${allowlist}].${venueExplanation}`,
   };
 }
 
@@ -788,11 +809,13 @@ function ageResult(snapshot: EvidenceSnapshot, intent: TradeIntent, rule: AgeRul
     `${matches.length === 0 ? "No" : "Multiple"} pool creation observations for the candidate token match routed pool ${pool}.`,
     observations);
   const [creation] = matches;
-  if (creation.source?.provider !== "CoinGecko" || creation.source.field !== "pool_created_at" ||
-    creation.source.locator !== `/onchain/networks/solana/tokens/${encodeURIComponent(candidate.value)}/pools`) {
-    return unknown("The pool creation observation does not come from the candidate token's CoinGecko pools query.", observations);
-  }
   const synthetic = route.provenance === "synthetic";
+  if (creation.source?.provider !== "CoinGecko" || creation.source.field !== "pool_created_at" ||
+    creation.source.locator !== (synthetic ? `/onchain/networks/solana/tokens/${encodeURIComponent(candidate.value)}/pools`
+      : `/onchain/networks/solana/pools/multi/${pool}`)) {
+    return unknown(synthetic ? "The pool creation observation does not come from the candidate token's CoinGecko pools query."
+      : "The pool creation observation does not come from the CoinGecko pool address lookup.", observations);
+  }
   if (creation.provenance !== route.provenance ||
     creation.timestamp?.meaning !== (synthetic ? "fixture-retrieved-at" : "retrieved-at")) {
     return unknown(synthetic ? "The observation lacks synthetic provenance or retrieval time metadata."
