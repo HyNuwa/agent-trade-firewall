@@ -2,7 +2,12 @@ import { type EvidenceSnapshot } from "./evaluate.ts";
 import { isSolanaProgramId as isSolanaAddress, isTokenMetricValue } from "./policy.ts";
 import { getProviderJson, object, unavailable } from "./provider-json.ts";
 
-const proBaseUrl = "https://pro-api.coingecko.com/api/v3";
+export function coinGeckoUrl(locator: string, publicApi = false): string {
+  if (!publicApi) return "https://pro-api.coingecko.com/api/v3" + locator;
+  return locator.startsWith("/onchain/")
+    ? "https://api.geckoterminal.com/api/v2" + locator.slice("/onchain".length)
+    : "https://api.coingecko.com/api/v3" + locator;
+}
 
 type IdentityEvidence = NonNullable<EvidenceSnapshot["identity"]>;
 type TokenInfo = Required<Pick<EvidenceSnapshot, "tokenSecurity" | "tokenMetrics">>;
@@ -84,21 +89,22 @@ function readTrader(row: unknown, apiKey?: string): TopTrader | Unavailable {
 
 type CoinGeckoOptions = {
   clock?: () => Date;
+  publicApi?: boolean;
 } & (
   | { mode?: "live"; fetch?: typeof globalThis.fetch; env?: Readonly<Record<string, string | undefined>> }
   | { mode: "recorded"; fetch: typeof globalThis.fetch }
 );
 
 export function createCoinGeckoClient(options: CoinGeckoOptions = {}): CoinGeckoClient {
-  const { fetch = globalThis.fetch, clock = () => new Date() } = options;
+  const { fetch = globalThis.fetch, clock = () => new Date(), publicApi = false } = options;
   const provenance = options.mode ?? "live";
   if (options.mode === "recorded" && !options.fetch) throw new TypeError("Recorded mode requires replay fetch.");
-  const apiKey = options.mode === "recorded" ? undefined : (options.env ?? process.env).API_COINGECKO;
-  if (provenance === "live" && !apiKey?.trim()) throw new TypeError("API_COINGECKO is required in live mode.");
+  const apiKey = options.mode === "recorded" || publicApi ? undefined : (options.env ?? process.env).API_COINGECKO;
+  if (provenance === "live" && !publicApi && !apiKey?.trim()) throw new TypeError("API_COINGECKO is required in live mode.");
   const headers: Record<string, string> = apiKey ? { "x-cg-pro-api-key": apiKey } : {};
 
   async function requestJson(locator: string) {
-    const { retrievedAt, ...outcome } = await getProviderJson(fetch, clock, "CoinGecko", proBaseUrl + locator, headers);
+    const { retrievedAt, ...outcome } = await getProviderJson(fetch, clock, "CoinGecko", coinGeckoUrl(locator, publicApi), headers);
     return { outcome, timestamp: { meaning: "retrieved-at", value: retrievedAt } } as const;
   }
 

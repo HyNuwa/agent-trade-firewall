@@ -1,6 +1,6 @@
+import { coinGeckoUrl } from "./coingecko.ts";
 import { getProviderJson, object, unavailable, type Retrieved } from "./provider-json.ts";
 
-const proBaseUrl = "https://pro-api.coingecko.com/api/v3";
 const pricePrefix = "/onchain/simple/networks/solana/token_price/";
 const decimalsPrefix = "/onchain/networks/solana/tokens/multi/";
 
@@ -19,18 +19,19 @@ export type CoinGeckoPricingClient = {
 
 type PricingOptions = {
   clock?: () => Date;
+  publicApi?: boolean;
 } & (
   | { mode?: "live"; fetch?: typeof globalThis.fetch; env?: Readonly<Record<string, string | undefined>> }
   | { mode: "recorded"; fetch: typeof globalThis.fetch }
 );
 
 export function createCoinGeckoPricingClient(options: PricingOptions = {}): CoinGeckoPricingClient {
-  const { fetch = globalThis.fetch, clock = () => new Date() } = options;
+  const { fetch = globalThis.fetch, clock = () => new Date(), publicApi = false } = options;
   if (options.mode === "recorded" && !options.fetch) throw new TypeError("Recorded mode requires replay fetch.");
-  const key = options.mode === "recorded" ? undefined : (options.env ?? process.env).API_COINGECKO;
-  if (options.mode !== "recorded" && !key?.trim()) throw new TypeError("API_COINGECKO is required in live mode.");
+  const key = options.mode === "recorded" || publicApi ? undefined : (options.env ?? process.env).API_COINGECKO;
+  if (options.mode !== "recorded" && !publicApi && !key?.trim()) throw new TypeError("API_COINGECKO is required in live mode.");
   const headers: Record<string, string> = key ? { "x-cg-pro-api-key": key } : {};
-  const get = (path: string) => getProviderJson(fetch, clock, "CoinGecko", proBaseUrl + path, headers);
+  const get = (path: string) => getProviderJson(fetch, clock, "CoinGecko", coinGeckoUrl(path, publicApi), headers);
 
   return {
     async getPrices(mints) {
