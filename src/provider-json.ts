@@ -23,6 +23,7 @@ export async function getProviderJson(
   provider: string,
   url: string,
   headers: HeadersInit,
+  request?: Pick<RequestInit, "method" | "body">,
 ): Promise<Retrieved<unknown>> {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -38,7 +39,7 @@ export async function getProviderJson(
   async function read(): Promise<Outcome> {
     let response: Response;
     try {
-      response = await fetch(url, { headers, redirect: "error", signal: controller.signal });
+      response = await fetch(url, { ...request, headers, redirect: "error", signal: controller.signal });
     } catch (error) {
       if (error instanceof ProviderRequestError) {
         return {

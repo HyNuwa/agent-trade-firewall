@@ -8,6 +8,6 @@ See [spec](../spec.md) → Stretch.
 
 **Status:** ready-for-human
 
-- [ ] Only a public key is used, and the demo wallet is funded by a human. No secret key is read.
-- [ ] A failed simulation blocks. A missing or incomplete simulation is `unknown`.
-- [ ] Tests use a fake RPC client.
+- [x] Only a public key is used, and the demo wallet is funded by a human. No secret key is read.
+- [x] A failed simulation blocks. A missing or incomplete simulation is `unknown`.
+- [x] Tests use a fake RPC client.

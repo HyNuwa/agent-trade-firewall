@@ -8,6 +8,7 @@ import { createFirewallMcpServer } from "./mcp.ts";
 import { createOfflinePolicyLifecycle } from "./policy.ts";
 import { createProviderRecorder, loadProviderRecording } from "./provider-recording.ts";
 import { defaultReplayFixturePath, loadReplayBundle } from "./replay.ts";
+import { createSolanaRpcClient } from "./solana-rpc.ts";
 
 function sameFile(first: string, second: string): boolean {
   if (resolve(first) === resolve(second)) return true;
@@ -66,18 +67,20 @@ function createServer(argv: readonly string[]) {
     }
     if (coinGecko) {
       const takerPublicKey = process.env.JUPITER_TAKER_PUBLIC_KEY;
+      const rpc = process.env.SOLANA_RPC_SIMULATION === "1"
+        ? createSolanaRpcClient({ clock, endpoint: process.env.SOLANA_RPC_URL || undefined }) : undefined;
       const marketClients = (fetch?: typeof globalThis.fetch) => takerPublicKey ? {
         jupiter: createJupiterClient({ takerPublicKey, clock, fetch }),
         pricing: createCoinGeckoPricingClient({ clock, fetch }),
       } : undefined;
       return createFirewallMcpServer({
         mode: "live", policy,
-        clients: { coinGecko, clock, market: marketClients() },
+        clients: { coinGecko, clock, market: marketClients(), rpc },
         startRecording: recordPath ? () => {
           const recorder = createProviderRecorder({ clock });
           const fetch = recorder.fetch;
           return {
-            clients: { coinGecko: createCoinGeckoClient({ fetch, clock }), clock, market: marketClients(fetch) },
+            clients: { coinGecko: createCoinGeckoClient({ fetch, clock }), clock, market: marketClients(fetch), rpc },
             save: (evaluatedAt) => recorder.save(recordPath, evaluatedAt),
           };
         } : undefined,

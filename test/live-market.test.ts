@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { PublicKey, VersionedTransaction } from "@solana/web3.js";
 import { createCoinGeckoClient } from "../src/coingecko.ts";
 import { createCoinGeckoPricingClient } from "../src/coingecko-pricing.ts";
 import { createOfflineEvaluator, type TradeIntent } from "../src/evaluate.ts";
 import { gatherEvidence } from "../src/gather-evidence.ts";
 import { createJupiterClient } from "../src/jupiter.ts";
 import { createOfflinePolicyLifecycle, type AdditionalRule, type DraftPolicy } from "../src/policy.ts";
+import { createSolanaRpcClient } from "../src/solana-rpc.ts";
 
 const inputMint = "So11111111111111111111111111111111111111112";
 const outputMint = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
@@ -206,11 +208,14 @@ function fakeFetch(url: URL | RequestInfo): Response {
 async function run(fetch: typeof globalThis.fetch, options: {
   env?: Record<string, string>; takerPublicKey?: string; policy?: ReturnType<typeof approved>;
   clock?: () => Date;
+  rpc?: ReturnType<typeof createSolanaRpcClient>;
+  mode?: "live" | "recorded";
 } = {}) {
   const policy = options.policy ?? approved();
   const evidenceClock = options.clock ?? clock;
   const snapshot = await gatherEvidence(intent, policy, {
     coinGecko: createCoinGeckoClient({ clock: evidenceClock, env: coinEnv, fetch }), clock: evidenceClock,
+    rpc: options.rpc, mode: options.mode,
     market: {
       jupiter: createJupiterClient({ clock: evidenceClock, fetch, env: options.env ?? {}, takerPublicKey: options.takerPublicKey ?? taker }),
       pricing: createCoinGeckoPricingClient({ clock: evidenceClock, fetch, env: coinEnv }),
@@ -219,6 +224,167 @@ async function run(fetch: typeof globalThis.fetch, options: {
   const decision = createOfflineEvaluator(snapshot)(intent, policy);
   return { snapshot, decision, status: Object.fromEntries(decision.ruleResults.map((r) => [r.ruleId, r.status])) };
 }
+
+const rpcEndpoint = "https://rpc.example.test";
+const rpcPayer = otherPool;
+const blockhash = new PublicKey(Uint8Array.from({ length: 32 }, (_, index) => index + 1));
+const simulationPolicy = () => approved(programIds, 2_000_000, [{ id: "R-SIMULATION", ...common }]);
+
+function simulationRun(
+  respond: (value: Record<string, unknown>) => Response | Promise<Response>,
+  { withRpc = true, withBlockhash = true, mode = "live", policy = simulationPolicy() }: {
+    withRpc?: boolean; withBlockhash?: boolean; mode?: "live" | "recorded"; policy?: ReturnType<typeof approved>;
+  } = {},
+) {
+  const requests: { url: string; init?: RequestInit }[] = [];
+  const fetch: typeof globalThis.fetch = async (url) => {
+    if (String(url).includes(buildPath)) {
+      const payload = build();
+      return Response.json({
+        ...payload,
+        swapInstruction: { ...payload.swapInstruction, accounts: [
+          { pubkey: rpcPayer, isSigner: true, isWritable: true },
+          { pubkey: pool, isSigner: false, isWritable: true },
+        ] },
+        otherAmountThreshold: "1900000", transactionVersion: 0,
+        addressesByLookupTableAddress: { [outputMint]: [inputMint, pool] },
+        blockhashWithMetadata: withBlockhash ? { blockhash: [...blockhash.toBytes()] } : null,
+      });
+    }
+    return fakeFetch(url);
+  };
+  const rpc = createSolanaRpcClient({ endpoint: rpcEndpoint, clock, fetch: async (url, init) => {
+    requests.push({ url: String(url), init });
+    const { params: [encoded] } = JSON.parse(String(init?.body));
+    const tx = VersionedTransaction.deserialize(Buffer.from(encoded, "base64"));
+    const preBalances = tx.message.staticAccountKeys.map((key) => key.toBase58() === rpcPayer ? 20_000_000 : 0);
+    const postBalances = tx.message.staticAccountKeys.map<number>((key) => key.toBase58() === rpcPayer ? 7_995_000 : 0);
+    const outputIndex = preBalances.length;
+    preBalances.push(0);
+    postBalances.push(2_000_000);
+    return respond({
+      err: null, fee: 5_000, preBalances, postBalances, preTokenBalances: [],
+      postTokenBalances: [{
+        accountIndex: outputIndex, owner: rpcPayer, mint: outputMint, uiTokenAmount: { amount: "2000000" },
+      }],
+      loadedAddresses: { writable: [pool], readonly: [] },
+    });
+  } });
+  return { requests, result: run(fetch, {
+    policy, takerPublicKey: rpcPayer, rpc: withRpc ? rpc : undefined, mode,
+  }) };
+}
+
+const rpcResponse = (value: Record<string, unknown>) =>
+  Response.json({ jsonrpc: "2.0", id: 1, result: { context: { slot: 123 }, value } });
+
+test("R-SIMULATION: sends the same v0 Swap Candidate unsigned with only the public taker to fake RPC", async () => {
+  const { requests, result } = simulationRun(rpcResponse);
+  const { snapshot, decision, status } = await result;
+  assert.equal(requests.length, 1);
+  const [{ url, init }] = requests;
+  assert.equal(new URL(url).origin, rpcEndpoint);
+  assert.equal(init?.method, "POST");
+  assert.equal(new Headers(init?.headers).get("authorization"), null);
+  const { method, params: [encoded, config] } = JSON.parse(String(init?.body));
+  assert.equal(method, "simulateTransaction");
+  assert.deepEqual(config, { encoding: "base64", sigVerify: false, commitment: "processed" });
+  const tx = VersionedTransaction.deserialize(Buffer.from(encoded, "base64"));
+  assert.equal(tx.message.version, 0);
+  assert.equal(tx.message.recentBlockhash, blockhash.toBase58());
+  assert.equal(tx.message.staticAccountKeys[0].toBase58(), rpcPayer);
+  assert.deepEqual(tx.signatures, [new Uint8Array(64)]);
+  assert.deepEqual(tx.message.compiledInstructions.map(({ programIdIndex }) =>
+    tx.message.staticAccountKeys[programIdIndex].toBase58()), programIds);
+  const swap = tx.message.compiledInstructions[2];
+  assert.deepEqual([...swap.data], [0]);
+  assert.deepEqual(swap.accountKeyIndexes, [0, tx.message.staticAccountKeys.length]);
+  assert.deepEqual(tx.message.addressTableLookups.map(({ accountKey, writableIndexes }) =>
+    [accountKey.toBase58(), [...writableIndexes]]), [[outputMint, [1]]]);
+  assert.equal(snapshot.simulation?.status, "observed");
+  assert.deepEqual(snapshot.simulation.subject, {
+    ...snapshot.candidate.subject, inputMint, outputMint, inputAmountAtomic: intent.amount.value,
+  });
+  assert.equal(snapshot.simulation.source.provider, "Solana RPC");
+  assert.equal(snapshot.simulation.source.locator, "simulateTransaction");
+  assert.equal(snapshot.simulation.provenance, "live");
+  assert.deepEqual(snapshot.simulation.timestamp, { meaning: "retrieved-at", value: clock().toISOString() });
+  assert.deepEqual(snapshot.simulation.value, {
+    outcome: "succeeded", slot: 123, taker: rpcPayer, minOutputAtomic: "1900000",
+    feeLamports: "5000", nativeDeltaLamports: "-10005000", tokenDeltas: [{ mint: outputMint, deltaAtomic: "2000000" }],
+  });
+  assert.equal(status["R-SIMULATION"], "pass");
+  assert.equal(decision.verdict, "allow");
+});
+
+test("R-SIMULATION: a reported transaction failure or prohibited balance effect hard-blocks", async () => {
+  for (const modify of [
+    (value: Record<string, unknown>) => ({ ...value, err: { InstructionError: [2, { Custom: 6001 }] }, preBalances: null }),
+    (value: Record<string, unknown>) => ({ ...value, postBalances: [1, ...(value.postBalances as number[]).slice(1)] }),
+    (value: Record<string, unknown>) => ({ ...value, postTokenBalances: (value.postTokenBalances as Record<string, unknown>[])
+      .map((token) => ({ ...token, uiTokenAmount: { amount: "1899999" } })) }),
+  ]) {
+    const { snapshot, decision, status } = await simulationRun((value) => rpcResponse(modify(value))).result;
+    assert.equal(snapshot.simulation?.status, "observed");
+    assert.equal(status["R-SIMULATION"], "fail");
+    assert.equal(decision.verdict, "block");
+  }
+});
+
+test("R-SIMULATION: failed RPC requests and incomplete or unknown responses escalate", async () => {
+  for (const [respond, reason] of [
+    [() => new Response(null, { status: 404 }), /HTTP 404/],
+    [() => new Response(null, { status: 429 }), /rate limit/],
+    [() => new Response("not JSON"), /malformed JSON/],
+    [() => Response.json({ jsonrpc: "2.0", id: 1, error: { code: -32002, message: "provider details" } }), /RPC error/],
+    [() => { throw new Error("transport failure"); }, /request failed/],
+    [(value: Record<string, unknown>) => rpcResponse({ ...value, preTokenBalances: null }), /balance/],
+    [(value: Record<string, unknown>) => rpcResponse({ ...value, loadedAddresses: null }), /lookup table/],
+    [(value: Record<string, unknown>) => rpcResponse({ ...value, err: "unknown" }), /outcome/],
+  ] as const) {
+    const { snapshot, decision, status } = await simulationRun(respond).result;
+    assert.equal(snapshot.simulation?.status, "unavailable");
+    assert.match(snapshot.simulation.reason, reason);
+    assert.equal(status["R-SIMULATION"], "unknown");
+    assert.equal(decision.verdict, "escalate");
+  }
+});
+
+test("R-SIMULATION: an RPC timeout is unavailable even if fetch never settles", async ({ mock }) => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const { promise: started, resolve } = Promise.withResolvers<void>();
+  const { result } = simulationRun(() => {
+    resolve();
+    return new Promise<Response>(() => {});
+  });
+  await started;
+  mock.timers.tick(5_000);
+  const { snapshot, status, decision } = await result;
+  assert.equal(snapshot.simulation?.status, "unavailable");
+  assert.match(snapshot.simulation.reason, /timed out after 5 seconds/);
+  assert.equal(status["R-SIMULATION"], "unknown");
+  assert.equal(decision.verdict, "escalate");
+});
+
+test("R-SIMULATION: no RPC call for unconfigured RPC, incomplete candidate, or replay", async () => {
+  for (const [options, reason] of [
+    [{ withRpc: false }, /not configured/],
+    [{ withBlockhash: false }, /blockhash/],
+    [{ mode: "recorded" }, /recorded/],
+  ] as const) {
+    const { requests, result } = simulationRun(rpcResponse, options);
+    const { snapshot, decision, status } = await result;
+    assert.equal(requests.length, 0);
+    assert.equal(snapshot.simulation?.status, "unavailable");
+    assert.match(snapshot.simulation.reason, reason);
+    assert.equal(status["R-SIMULATION"], "unknown");
+    assert.equal(decision.verdict, "escalate");
+  }
+  const { requests, result } = simulationRun(() => assert.fail("unexpected RPC request"), { policy: approved() });
+  const { snapshot } = await result;
+  assert.equal(requests.length, 0);
+  assert.equal(snapshot.simulation, undefined);
+});
 
 test("R-PRICE / R-PROGRAMS: Build returns the Quote on api.jup.ag with an optional key", async () => {
   for (const key of [undefined, "fixture-jupiter-api-token"]) {

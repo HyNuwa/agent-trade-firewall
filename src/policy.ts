@@ -5,6 +5,7 @@ export type LiquidityRule = RequiredRule & Readonly<{ id: "R-LIQUIDITY"; minRese
 export type SizeRule = RequiredRule & Readonly<{ id: "R-SIZE"; maxOrderBpsOfReserve: number }>;
 export type TradeCapRule = RequiredRule & Readonly<{ id: "R-TRADE-CAP"; maxSpendMicroUsd: number }>;
 export type ProgramsRule = RequiredRule & Readonly<{ id: "R-PROGRAMS"; allowedProgramIds: readonly string[] }>;
+export type SimulationRule = RequiredRule & Readonly<{ id: "R-SIMULATION" }>;
 export type MarketRule = PriceRule | LiquidityRule | SizeRule;
 export type AgeRule = RequiredRule & Readonly<{ id: "R-AGE"; subject: "token" | "pool"; minAgeMs: number }>;
 export type SecurityRule = RequiredRule & Readonly<{
@@ -15,7 +16,7 @@ export type TokenMetricRule = RequiredRule & (
   | Readonly<{ id: "R-HOLDERS"; maxTop10HolderPercentage: number }>
   | Readonly<{ id: "R-DEVELOPER"; maxDeveloperHoldingPercentage: number }>
 );
-export type AdditionalRule = MarketRule | AgeRule | SecurityRule | TokenMetricRule | TradeCapRule | ProgramsRule;
+export type AdditionalRule = MarketRule | AgeRule | SecurityRule | TokenMetricRule | TradeCapRule | ProgramsRule | SimulationRule;
 
 export type DraftPolicy = Readonly<{
   schemaVersion: 1;
@@ -83,7 +84,7 @@ const tokenMetricThresholds = {
 } as const;
 const optionalRuleIds = [
   ...Object.keys(integerThresholds), "R-AGE", "R-MINT-AUTHORITY", "R-FREEZE-AUTHORITY", "R-HONEYPOT",
-  ...Object.keys(tokenMetricThresholds), "R-PROGRAMS",
+  ...Object.keys(tokenMetricThresholds), "R-PROGRAMS", "R-SIMULATION",
 ];
 
 const base58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
