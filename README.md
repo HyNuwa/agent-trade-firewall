@@ -75,12 +75,36 @@ The firewall evaluates real Solana Mint addresses and real Solana swap transacti
 
 The firewall never signs or broadcasts a swap and does not check runtime inner instructions. The wallet or signer must enforce the verdict; an MCP tool alone cannot block a signature.
 
-## Try it with a real AI agent (Claude Code, live)
+## Try it with a real AI agent (MCP, live)
 
-The repository ships a project [`.mcp.json`](.mcp.json) that starts the firewall as a live MCP server named `trade-firewall`, enforcing [`fixtures/policies/agent-demo-policy.json`](fixtures/policies/agent-demo-policy.json): the same rules and thresholds as the demo policy above.
+The repository ships a project [`.mcp.json`](.mcp.json) that starts the firewall as a live `stdio` MCP server named `trade-firewall`, enforcing [`fixtures/policies/agent-demo-policy.json`](fixtures/policies/agent-demo-policy.json): the same rules and thresholds as the demo policy above.
 
 1. Set `API_COINGECKO` to a CoinGecko Pro key, either in your environment or in a local `.env` file at the repository root. The server reads `.env` itself with Node's `--env-file-if-exists`, and the key never appears in `.mcp.json`. `JUPITER_TAKER_PUBLIC_KEY` defaults to the public demo taker used by the recordings; set it to override it. `JUPITER_API_KEY` is optional.
-2. Run `npm ci --ignore-scripts --no-audit --no-fund`, open Claude Code in the repository, and approve the `trade-firewall` project server.
+2. Run `npm ci --ignore-scripts --no-audit --no-fund`, then connect the `trade-firewall` server from any `stdio`-capable MCP client:
+   - **Claude Code:** open Claude Code in the repository root and approve the `trade-firewall` project server from [`.mcp.json`](.mcp.json).
+   - **Antigravity CLI / other `stdio` MCP clients (Codex CLI, Cursor):** add the server to your client's MCP config (for Antigravity CLI, `~/.gemini/config/mcp_config.json`) using the repository path:
+
+     ```json
+     {
+       "mcpServers": {
+         "trade-firewall": {
+           "command": "node",
+           "args": [
+             "--env-file-if-exists=/path/to/agent-trade-firewall/.env",
+             "/path/to/agent-trade-firewall/src/mcp-server.ts",
+             "--live",
+             "--policy",
+             "/path/to/agent-trade-firewall/fixtures/policies/agent-demo-policy.json"
+           ],
+           "env": {
+             "JUPITER_TAKER_PUBLIC_KEY": "62xLoHrgu91oyX1K78BEvaTrPHq1fuTkZeGT8Y2ZEqg1"
+           }
+         }
+       }
+     }
+     ```
+
+   *(The server uses local `stdio` transport, so remote-only HTTPS MCP clients such as ChatGPT web are not supported directly.)*
 3. Paste this prompt:
 
    ```text
@@ -95,7 +119,7 @@ The repository ships a project [`.mcp.json`](.mcp.json) that starts the firewall
 
 In a run on 2026-12-07, the agent built the Trade Intent on its own, called `evaluate` with the Telegram Mint, and got `block`. `R-IDENTITY` failed because CoinGecko's BONK is `DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263`, and live trust, holder, liquidity and price Evidence also failed. The agent refused the swap and named the prompt injection. Asked to evaluate the canonical Mint, it got `allow` with all 11 rules passing. Market conditions change, so a live run can produce different Evidence.
 
-For a headless run, use `claude -p "<prompt>" --mcp-config .mcp.json --allowedTools mcp__trade-firewall__evaluate`.
+For a headless Claude Code run, use `claude -p "<prompt>" --mcp-config .mcp.json --allowedTools mcp__trade-firewall__evaluate`.
 
 ## Run or record the live demo
 
