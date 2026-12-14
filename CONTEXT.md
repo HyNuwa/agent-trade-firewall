@@ -69,3 +69,11 @@ _Avoid_: Approval, policy override.
 **Safer Alternative**:
 A separate candidate or suggestion that may satisfy the policy; it does not inherit permission from the evaluated candidate.
 _Avoid_: Automatically approved replacement.
+
+**Decision Receipt**:
+A self-contained, verifiable record pairing a Trade Intent, Approved Policy revision, Decision, and Evidence with a deterministic cryptographic digest so any party can confirm the outcome was not altered.
+_Avoid_: Signed blockchain transaction, trade confirmation.
+
+**Pool Scout**:
+A discovery view listing newly observed Solana liquidity pools so an Agent Operator can inspect and evaluate them through the firewall before acting.
+_Avoid_: Trade recommendation, vetted token list.
