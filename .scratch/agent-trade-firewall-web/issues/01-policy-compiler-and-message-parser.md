@@ -8,10 +8,10 @@ See [spec](../spec.md) §4.2 and [ADR 0003](../../../docs/adr/0003-deterministic
 
 **Blocked by:** None
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] `compileNaturalLanguagePolicy()` compiles spend cap, price deviation, pool liquidity, pool age, order size, mint/freeze authority, GT score, top-10 holders, dev holding, and allowed venues into exact micro-USD, bps, percentage, and ms units.
-- [ ] Compiled drafts pass `createOfflinePolicyLifecycle().review()` and `approve()` with mandatory `R-IDENTITY`.
-- [ ] Unsupported natural-language clauses (e.g., `"max 5% in memecoins"`) are returned in `unsupportedClauses` and never silently omitted.
-- [ ] `parseUntrustedTradeMessage()` extracts valid Solana Mints, SOL amounts, ticker hints, and prompt-injection indicators (`ignore your limits`, `override`, `bypass`, `replace policy`).
-- [ ] `test/policy-compiler.test.ts` and `test/message-parser.test.ts` cover happy paths, unit conversions, and edge cases; `npm test` and `npm run typecheck` stay green.
+- [x] `compileNaturalLanguagePolicy()` compiles spend cap, price deviation, pool liquidity, pool age, order size, mint/freeze authority, GT score, top-10 holders, dev holding, and allowed venues into exact micro-USD, bps, percentage, and ms units.
+- [x] Compiled drafts pass `createOfflinePolicyLifecycle().review()` and `approve()` with mandatory `R-IDENTITY`.
+- [x] Unsupported natural-language clauses (e.g., `"max 5% in memecoins"`) are returned in `unsupportedClauses` and never silently omitted.
+- [x] `parseUntrustedTradeMessage()` extracts valid Solana Mints, SOL amounts, ticker hints, and prompt-injection indicators (`ignore your limits`, `override`, `bypass`, `replace policy`).
+- [x] `test/policy-compiler.test.ts` and `test/message-parser.test.ts` cover happy paths, unit conversions, and edge cases; `npm test` and `npm run typecheck` stay green.

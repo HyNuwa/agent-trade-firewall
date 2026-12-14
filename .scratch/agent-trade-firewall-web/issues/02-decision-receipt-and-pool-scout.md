@@ -8,10 +8,10 @@ See [spec](../spec.md) §4.2 and [ADR 0004](../../../docs/adr/0004-cryptographic
 
 **Blocked by:** None
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] `canonicalizeJson()` produces identical output regardless of object key insertion order.
-- [ ] `verifyDecisionReceipt()` validates both `receiptHash` (SHA-256) and `attestation` (Ed25519 when present), returning `valid: false` if any field or signature is mutated.
-- [ ] `fetchRecentSolanaPools()` parses CoinGecko Pro megafilter responses with sort & DEX filters using injected fake `fetch` and falls back to labeled `recorded` data on timeout, HTTP error, or missing key.
-- [ ] Committed `fixtures/recordings/scout/solana-pools.json` contains real CoinGecko Pro megafilter data with zero credentials and passes the existing credential-scan test.
-- [ ] `test/receipt.test.ts` and `test/pool-scout.test.ts` pass; `npm test` and `npm run typecheck` stay green.
+- [x] `canonicalizeJson()` produces identical output regardless of object key insertion order.
+- [x] `verifyDecisionReceipt()` validates both `receiptHash` (SHA-256) and `attestation` (Ed25519 when present), returning `valid: false` if any field or signature is mutated.
+- [x] `fetchRecentSolanaPools()` parses CoinGecko Pro megafilter responses with sort & DEX filters using injected fake `fetch` and falls back to labeled `recorded` data on timeout, HTTP error, or missing key.
+- [x] Committed `fixtures/recordings/scout/solana-pools.json` contains real CoinGecko Pro megafilter data with zero credentials and passes the existing credential-scan test.
+- [x] `test/receipt.test.ts` and `test/pool-scout.test.ts` pass; `npm test` and `npm run typecheck` stay green.
