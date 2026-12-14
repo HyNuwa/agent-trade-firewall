@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "trade-firewall": {
+      "command": "node",
+      "args": [
+        "--env-file-if-exists=.env",
+        "src/mcp-server.ts",
+        "--live",
+        "--policy",
+        "fixtures/policies/agent-demo-policy.json"
+      ],
+      "env": {
+        "JUPITER_TAKER_PUBLIC_KEY": "${JUPITER_TAKER_PUBLIC_KEY:-62xLoHrgu91oyX1K78BEvaTrPHq1fuTkZeGT8Y2ZEqg1}"
+      }
+    }
+  }
+}
