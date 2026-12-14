@@ -1,0 +1,17 @@
+{
+  "buildCommand": "npm --prefix web install --ignore-scripts && npm --prefix web run build",
+  "outputDirectory": "web/dist",
+  "functions": {
+    "api/[...path].ts": {
+      "includeFiles": "fixtures/recordings/**"
+    }
+  },
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": "/api/[...path]" },
+    { "source": "/SKILL.md", "destination": "/api/[...path]" },
+    { "source": "/llms.txt", "destination": "/api/[...path]" },
+    { "source": "/.well-known/(.*)", "destination": "/api/[...path]" },
+    { "source": "/mcp", "destination": "/api/[...path]" },
+    { "source": "/(.*)", "destination": "/index.html" }
+  ]
+}

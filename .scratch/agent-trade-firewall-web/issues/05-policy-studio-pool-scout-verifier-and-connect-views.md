@@ -10,9 +10,9 @@ See [spec](../spec.md) §3, §6.
 
 **Blocked by:** 04
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Approving a custom policy in **Policy Studio** immediately updates the active policy revision badge in the header and governs subsequent evaluations in **Firewall** and **Pool Scout**.
-- [ ] **Pool Scout** displays live CoinGecko Pro pools (or labeled recorded fallback) and evaluates any clicked pool Mint inside the Firewall.
-- [ ] **Verify Receipt** recomputes SHA-256 strictly in the browser via Web Crypto API and switches from `VERIFIED` to `TAMPERED` when 1 byte is altered.
-- [ ] **Connect Agent** provides copy-to-clipboard configs for all 5 agent surfaces plus direct links to `/SKILL.md` and `/llms.txt`.
+- [x] Approving a custom policy in **Policy Studio** immediately updates the active policy revision badge in the header and governs subsequent evaluations in **Firewall** and **Pool Scout**.
+- [x] **Pool Scout** displays live CoinGecko Pro pools (or labeled recorded fallback) and evaluates any clicked pool Mint inside the Firewall.
+- [x] **Verify Receipt** recomputes SHA-256 strictly in the browser via Web Crypto API and switches from `VERIFIED` to `TAMPERED` when 1 byte is altered.
+- [x] **Connect Agent** provides copy-to-clipboard configs for all 5 agent surfaces plus direct links to `/SKILL.md` and `/llms.txt`.

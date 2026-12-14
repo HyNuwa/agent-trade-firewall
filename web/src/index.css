@@ -1,0 +1,184 @@
+/* hallmark: v2.0.0 | genre: modern-minimal | theme: obsidian-signal (custom) | scope: app | signature: interactive pre-signing firewall with signed receipts */
+/* critique: institutional dark security console calibrated for financial legibility, zero neon slop, single emerald signal */
+@import "tailwindcss";
+
+:root {
+  --font-sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --bg-canvas: #090b0e;
+  --bg-surface: #10141b;
+  --bg-interactive: #181e28;
+  --bg-interactive-hover: #1f2734;
+  --bg-code: #0c1016;
+
+  --border-subtle: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --border-divider: rgba(255, 255, 255, 0.07);
+
+  --text-primary: #f1f5f9;
+  --text-secondary: oklch(0.76 0.016 250);
+  --text-muted: oklch(0.66 0.016 248);
+  --text-on-accent: #051b12;
+
+  --accent-emerald: #10b981;
+  --accent-emerald-hover: #34d399;
+  --accent-emerald-surface: rgba(16, 185, 129, 0.12);
+  --accent-emerald-border: rgba(16, 185, 129, 0.34);
+
+  --verdict-block: #ef4444;
+  --verdict-block-text: #fca5a5;
+  --verdict-block-surface: rgba(239, 68, 68, 0.12);
+  --verdict-block-border: rgba(239, 68, 68, 0.35);
+
+  --verdict-escalate: #f59e0b;
+  --verdict-escalate-text: #fcd34d;
+  --verdict-escalate-surface: rgba(245, 158, 11, 0.12);
+  --verdict-escalate-border: rgba(245, 158, 11, 0.35);
+
+  --provenance-recorded-surface: rgba(148, 163, 184, 0.12);
+  --provenance-recorded-border: rgba(148, 163, 184, 0.28);
+  --provenance-recorded-text: #cbd5e1;
+}
+
+@theme inline {
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+
+  --color-canvas: var(--bg-canvas);
+  --color-surface: var(--bg-surface);
+  --color-interactive: var(--bg-interactive);
+  --color-interactive-hover: var(--bg-interactive-hover);
+  --color-code: var(--bg-code);
+
+  --color-border-subtle: var(--border-subtle);
+  --color-border-strong: var(--border-strong);
+
+  --color-fg-primary: var(--text-primary);
+  --color-fg-secondary: var(--text-secondary);
+  --color-fg-muted: var(--text-muted);
+  --color-fg-on-accent: var(--text-on-accent);
+
+  --color-accent: var(--accent-emerald);
+  --color-accent-hover: var(--accent-emerald-hover);
+  --color-accent-surface: var(--accent-emerald-surface);
+  --color-accent-border: var(--accent-emerald-border);
+
+  --color-block: var(--verdict-block);
+  --color-block-text: var(--verdict-block-text);
+  --color-block-surface: var(--verdict-block-surface);
+  --color-block-border: var(--verdict-block-border);
+
+  --color-escalate: var(--verdict-escalate);
+  --color-escalate-text: var(--verdict-escalate-text);
+  --color-escalate-surface: var(--verdict-escalate-surface);
+  --color-escalate-border: var(--verdict-escalate-border);
+
+  --color-recorded-surface: var(--provenance-recorded-surface);
+  --color-recorded-border: var(--provenance-recorded-border);
+  --color-recorded-text: var(--provenance-recorded-text);
+}
+
+html,
+body {
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  overflow-x: clip;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  color-scheme: dark;
+}
+
+/* Instant keyboard focus ring across all interactive elements */
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+summary:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--accent-emerald);
+  outline-offset: 2px;
+}
+
+button:not(:disabled):active,
+a:active {
+  transform: translateY(1px);
+}
+
+::selection {
+  background-color: var(--accent-emerald-surface);
+  color: var(--text-primary);
+}
+
+/* Range input styling calibrated to dark console tokens */
+input[type="range"] {
+  accent-color: var(--accent-emerald);
+}
+
+input[type="checkbox"] {
+  accent-color: var(--accent-emerald);
+}
+
+/* Subtle scrollbar inside JSON code blocks */
+pre::-webkit-scrollbar,
+.scroll-slim::-webkit-scrollbar {
+  height: 6px;
+  width: 6px;
+}
+
+pre::-webkit-scrollbar-track,
+.scroll-slim::-webkit-scrollbar-track {
+  background: var(--bg-code);
+}
+
+pre::-webkit-scrollbar-thumb,
+.scroll-slim::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 3px;
+}
+
+@keyframes skeleton-shimmer {
+  0% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0.45;
+  }
+}
+
+.skeleton-block {
+  background-color: var(--bg-interactive);
+  color: var(--text-primary);
+  animation: skeleton-shimmer 1.6s ease-in-out infinite;
+}
+
+@keyframes reveal-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.verdict-reveal {
+  animation: reveal-enter 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

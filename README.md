@@ -4,9 +4,37 @@ Agent Trade Firewall is a pre-signing policy gate for AI agents that propose Sol
 
 Built for the Long Tail: CoinGecko API Hackathon on Solana (AI Agents track).
 
-> **Current status: recorded provider demo and opt-in live checks.** The prompt-injection demo replays real CoinGecko and Jupiter responses without a network connection or API keys. The [live MCP path](#run-the-live-mcp-check) gathers Evidence for a proposed Solana swap, including [optional Solana RPC simulation](#simulate-the-unsigned-swap-candidate). Neither path signs or broadcasts a swap. Live MCP can be explicitly configured to write a [memo-only Squads review draft on devnet](#write-a-squads-devnet-review-draft).
+> **Current status: interactive Web App, recorded provider demo, and live CoinGecko Pro + Jupiter checks.** Run `npm run ui` for the browser console (Firewall & Prompt Injection Arena, Plain-English Policy Studio, Live Solana Pool Scout, Zero-Trust SHA-256 + Ed25519 Receipt Verifier, and Agent Connect Hub), or run `npm run demo` for the zero-key CLI replay. Both share the exact same deterministic evaluator (`src/evaluate.ts`) as the stdio MCP server, Streamable HTTP `/mcp` endpoint, and Solana Agent Kit plugin. Neither path signs or broadcasts a swap. Live MCP can optionally write a [memo-only Squads review draft on devnet](#write-a-squads-devnet-review-draft).
 
-## Quickstart (recorded demo)
+## Interactive Web App & Screenshots
+
+Launch the Web UI locally (works out of the box with recorded CoinGecko Pro evidence and zero keys; automatically enables live CoinGecko Pro + Jupiter evaluations and live Pool Scout when `API_COINGECKO` is set in `.env` or your environment):
+
+```sh
+npm ci --ignore-scripts --no-audit --no-fund
+npm --prefix web ci --ignore-scripts --no-audit --no-fund
+npm run web:build
+npm run ui
+# Open http://127.0.0.1:4173
+```
+
+The server also exposes `/SKILL.md`, `/llms.txt`, `/.well-known/firewall-attestation.json`, and a read-only Streamable HTTP MCP endpoint at `/mcp` (also deployable to Vercel via [`vercel.json`](vercel.json) and [`api/[...path].ts`](api/[...path].ts)).
+
+### 1. Firewall & Prompt Injection Arena (`BLOCK` on BONK Look-Alike)
+![Firewall blocking a Telegram BONK look-alike spoof with CoinGecko Pro evidence and Ed25519 signed receipt](docs/screenshots/01-firewall-bonk-block.png)
+
+### 2. Visual Policy Studio & Plain-English Policy Compiler
+![Policy Studio compiling plain-English limits into a reviewed Draft Policy with explicit revision approval](docs/screenshots/02-policy-studio.png)
+
+### 3. Live Solana Pool Scout (CoinGecko Pro Megafilter)
+![Live Solana Pool Scout powered by CoinGecko Pro Megafilter with 1-click Firewall evaluation](docs/screenshots/03-pool-scout-live.png)
+
+### 4. Zero-Trust Receipt Verifier (Browser Web Crypto SHA-256 + Ed25519)
+![Browser-side SHA-256 and Ed25519 Decision Receipt Verifier with 1-byte tamper simulation](docs/screenshots/04-receipt-verifier.png)
+
+Data provided by [CoinGecko](https://www.coingecko.com). Powered by [CoinGecko API](https://www.coingecko.com/en/api/).
+
+## Quickstart (recorded CLI demo)
 
 Use Node.js 24.22.3 (see [`.nvmrc`](.nvmrc)). Dependency installation uses the npm registry; the default demo itself needs no network, keys, or wallet.
 
@@ -141,10 +169,11 @@ The demo requires capture format version 2. Version 1 demo captures used differe
 
 | Area | Implemented in this checkout | Not live / not implemented yet |
 | --- | --- | --- |
-| Policy engine | 14 deterministic rules (`R-IDENTITY`, `R-PRICE`, `R-LIQUIDITY`, `R-SIZE`, `R-AGE`, `R-MINT-AUTHORITY`, `R-FREEZE-AUTHORITY`, `R-HONEYPOT`, `R-TRUST`, `R-HOLDERS`, `R-DEVELOPER`, `R-TRADE-CAP`, `R-PROGRAMS`, `R-SIMULATION`) and explicit revision approval (`src/policy.ts`, `src/evaluate.ts`) | `R-TRADERS`, `R-DAILY-CAP`, `D-ALTERNATIVE`, live LLM policy compiler, persistent policy store, operator auth |
-| Market & chain data | Recorded provider demo and separate synthetic fixtures; opt-in live CoinGecko identity, pricing, token security and holder metrics, routed pool reserves and creation times, and informational top-trader data; Jupiter unsigned candidate, Quote and top-level program IDs; opt-in Solana RPC simulation | Runtime inner-instruction checks |
-| Developer surfaces | Stdio MCP `evaluate` tool (`npm run mcp:server`, `npm run mcp:demo`) and Solana Agent Kit `firewall_trade` plugin (`npm run agent-kit:demo`) sharing one evaluator | Production transport hardening, persistent decision audit log (`D-AUDIT`) |
-| Signing & escalation | `block` and `escalate` refuse progression; `allow` returns a structured Decision only; opt-in live MCP can submit a memo-only devnet draft (`D-REVIEW`) | Swap signing and broadcasting, mainnet proposals, Squads voting and execution |
+| Policy engine & studio | 14 deterministic rules (`R-IDENTITY`..`R-SIMULATION`), explicit revision approval (`src/policy.ts`, `src/evaluate.ts`), deterministic plain-English policy compiler with unsupported-clause reporting (`src/policy-compiler.ts`), and visual Policy Studio UI | `R-TRADERS` verdict rule, `R-DAILY-CAP`, persistent multi-tenant policy store, operator auth |
+| Market & chain data | Recorded CoinGecko Pro demo, live CoinGecko Pro identity/pricing/security/holders/routed-pool metrics/top-traders, live CoinGecko Pro Megafilter Pool Scout (`src/pool-scout.ts`), Jupiter V2 unsigned candidate/Quote/program IDs, opt-in Solana RPC simulation | Runtime inner-instruction checks |
+| Audit & receipts | Canonical SHA-256 `DecisionReceipt` + Ed25519 attestation (`src/receipt.ts`, `/.well-known/firewall-attestation.json`), browser Web Crypto Receipt Verifier with tamper simulation, and `D-ALTERNATIVE` canonical Mint handoff | Persistent database audit log |
+| Developer & user surfaces | Interactive React + Tailwind v4 Web App (`npm run ui`, Vercel-ready `api/[...path].ts`), stdio MCP (`npm run mcp:server`), read-only Streamable HTTP `/mcp`, `/SKILL.md` + `/llms.txt` discovery, and Solana Agent Kit `firewall_trade` plugin (`npm run agent-kit:demo`) | Authenticated multi-tenant cloud hosting |
+| Signing & escalation | `block` and `escalate` refuse progression; `allow` returns a structured Decision + non-custodial Jupiter link only; opt-in live MCP can submit a memo-only Squads v4 devnet draft (`D-REVIEW`) | Swap signing and broadcasting, mainnet proposals, Squads voting and execution |
 
 ## Decisions
 
@@ -154,7 +183,7 @@ The demo requires capture format version 2. Version 1 demo captures used differe
 | `block` | A hard rule failed. The decision lists the reasons and may describe a different candidate to evaluate. |
 | `escalate` | A required fact is unknown or the policy explicitly calls for human review. The trade cannot proceed automatically; live MCP can optionally write a Squads review draft on devnet. |
 
-Operators review a JSON policy and approve the exact revision to be enforced; untrusted agent input cannot replace it. No model evaluates trades or grants exceptions. A plain-language policy compiler is on the roadmap; today the tests use a stand-in compiler. The target users are individual agent operators, treasury signers, and developers integrating the gate through MCP or Solana Agent Kit.
+Operators define rules in plain English or via visual controls in the Policy Studio, review the compiled JSON draft (with unsupported clauses surfaced explicitly), and approve the exact revision to be enforced; untrusted agent input cannot replace it. No model evaluates trades or grants exceptions. The target users are everyday Solana traders, agent operators, treasury signers, and developers integrating the gate through MCP, `/SKILL.md`, or Solana Agent Kit.
 
 ## Read the docs in this order
 
