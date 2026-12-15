@@ -833,7 +833,19 @@ test("Seam E / ADR 0005: POST /mcp handles initialize, notifications/initialized
   });
   assert.equal(listRes.status, 200);
   const tools = (parseJson(listRes).result as { tools: Array<{ name: string; annotations: { readOnlyHint: boolean } }> }).tools;
-  assert.deepEqual(tools.map((t) => t.name), ["evaluate", "list_scenarios"]);
+  assert.deepEqual(tools.map((t) => t.name), [
+    "evaluate",
+    "list_scenarios",
+    "check_this_call",
+    "token_safety_check",
+    "batch_token_safety",
+    "price_sanity_check",
+    "exit_check",
+    "launch_triage",
+    "compile_policy",
+    "verify_receipt",
+    "list_playbooks",
+  ]);
   assert.equal(tools[0]?.annotations.readOnlyHint, true);
 
   // list_scenarios tool call

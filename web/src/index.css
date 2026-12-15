@@ -1,44 +1,78 @@
-/* hallmark: v2.0.0 | genre: modern-minimal | theme: obsidian-signal (custom) | scope: app | signature: interactive pre-signing firewall with signed receipts */
-/* critique: institutional dark security console calibrated for financial legibility, zero neon slop, single emerald signal */
+/* hallmark: v2.0.0 | genre: modern-minimal | theme: obsidian-matrix (custom) | scope: page | signature: interactive 20x10 pixel-matrix pre-signing firewall visualizer */
+/* critique: obsidian dot-matrix editorial console combining architectural corner-tick framing, emerald/crimson/amber pixel telemetry, and Emil Kowalski tactile microinteractions */
 @import "tailwindcss";
 
 :root {
   --font-sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
-  --bg-canvas: #090b0e;
-  --bg-surface: #10141b;
-  --bg-interactive: #181e28;
-  --bg-interactive-hover: #1f2734;
-  --bg-code: #0c1016;
+  /* Emil Kowalski custom easing curves */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 
+  /* Obsidian surface hierarchy */
+  --bg-canvas: #07090c;
+  --bg-surface: #0d1117;
+  --bg-surface-elevated: #11161f;
+  --bg-interactive: #161d27;
+  --bg-interactive-hover: #1d2634;
+  --bg-code: #0a0e14;
+  --bg-nav-pill: rgba(13, 17, 23, 0.84);
+
+  /* Dot-matrix & architectural frame lines */
+  --dot-grid-color: rgba(255, 255, 255, 0.065);
   --border-subtle: rgba(255, 255, 255, 0.09);
-  --border-strong: rgba(255, 255, 255, 0.16);
+  --border-strong: rgba(255, 255, 255, 0.17);
   --border-divider: rgba(255, 255, 255, 0.07);
+  --corner-tick: rgba(255, 255, 255, 0.34);
+  --corner-tick-accent: rgba(34, 229, 132, 0.55);
 
-  --text-primary: #f1f5f9;
-  --text-secondary: oklch(0.76 0.016 250);
-  --text-muted: oklch(0.66 0.016 248);
-  --text-on-accent: #051b12;
+  /* Typography hierarchy */
+  --text-primary: #f3f6fa;
+  --text-secondary: oklch(0.76 0.014 250);
+  --text-muted: oklch(0.65 0.014 248);
+  --text-on-accent: #041910;
 
+  /* Signal Emerald / Acid Mint accent */
+  --accent-neon: #22e584;
   --accent-emerald: #10b981;
   --accent-emerald-hover: #34d399;
   --accent-emerald-surface: rgba(16, 185, 129, 0.12);
-  --accent-emerald-border: rgba(16, 185, 129, 0.34);
+  --accent-emerald-border: rgba(34, 229, 132, 0.34);
 
+  /* Semantic verdicts */
   --verdict-block: #ef4444;
   --verdict-block-text: #fca5a5;
   --verdict-block-surface: rgba(239, 68, 68, 0.12);
-  --verdict-block-border: rgba(239, 68, 68, 0.35);
+  --verdict-block-border: rgba(239, 68, 68, 0.36);
 
   --verdict-escalate: #f59e0b;
   --verdict-escalate-text: #fcd34d;
   --verdict-escalate-surface: rgba(245, 158, 11, 0.12);
-  --verdict-escalate-border: rgba(245, 158, 11, 0.35);
+  --verdict-escalate-border: rgba(245, 158, 11, 0.36);
 
   --provenance-recorded-surface: rgba(148, 163, 184, 0.12);
   --provenance-recorded-border: rgba(148, 163, 184, 0.28);
   --provenance-recorded-text: #cbd5e1;
+
+  /* Pixel-matrix cell palette */
+  --pixel-idle: rgba(255, 255, 255, 0.045);
+  --pixel-dim: rgba(255, 255, 255, 0.09);
+  --pixel-emerald-1: rgba(16, 185, 129, 0.26);
+  --pixel-emerald-2: rgba(16, 185, 129, 0.56);
+  --pixel-emerald-3: rgba(34, 229, 132, 0.88);
+  --pixel-crimson-1: rgba(239, 68, 68, 0.28);
+  --pixel-crimson-2: rgba(239, 68, 68, 0.62);
+  --pixel-crimson-3: rgba(248, 113, 113, 0.92);
+  --pixel-amber-1: rgba(245, 158, 11, 0.28);
+  --pixel-amber-2: rgba(245, 158, 11, 0.62);
+  --pixel-amber-3: rgba(251, 191, 36, 0.9);
+
+  /* Pixelated emerald glow halo */
+  --glow-emerald-soft: rgba(34, 229, 132, 0.13);
+  --glow-emerald-faint: rgba(16, 185, 129, 0.05);
+  --shadow-nav: 0 12px 32px rgba(0, 0, 0, 0.45);
 }
 
 @theme inline {
@@ -59,6 +93,7 @@
   --color-fg-muted: var(--text-muted);
   --color-fg-on-accent: var(--text-on-accent);
 
+  --color-accent-neon: var(--accent-neon);
   --color-accent: var(--accent-emerald);
   --color-accent-hover: var(--accent-emerald-hover);
   --color-accent-surface: var(--accent-emerald-surface);
@@ -88,6 +123,15 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   color-scheme: dark;
+  scroll-behavior: smooth;
+}
+
+/* Obsidian architectural dot-grid canvas */
+.obsidian-dot-grid {
+  background-color: var(--bg-canvas);
+  background-image: radial-gradient(var(--dot-grid-color) 1px, transparent 1px);
+  background-size: 24px 24px;
+  background-position: center top;
 }
 
 /* Instant keyboard focus ring across all interactive elements */
@@ -98,13 +142,222 @@ textarea:focus-visible,
 select:focus-visible,
 summary:focus-visible,
 [tabindex]:focus-visible {
-  outline: 2px solid var(--accent-emerald);
+  outline: 2px solid var(--accent-neon);
   outline-offset: 2px;
 }
 
+/* Emil Kowalski tactile button press feedback */
+button,
+a.tactile-btn {
+  transition:
+    transform 160ms var(--ease-out),
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease;
+}
+
 button:not(:disabled):active,
-a:active {
-  transform: translateY(1px);
+a.tactile-btn:active {
+  transform: scale(0.97);
+}
+
+/* Architectural corner-tick frame (TracePier precision instrument aesthetic) */
+.arch-frame {
+  position: relative;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+}
+
+.arch-frame::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  pointer-events: none;
+  border-radius: inherit;
+  background-repeat: no-repeat;
+  background-image:
+    linear-gradient(var(--corner-tick), var(--corner-tick)),
+    linear-gradient(var(--corner-tick), var(--corner-tick)),
+    linear-gradient(var(--corner-tick), var(--corner-tick)),
+    linear-gradient(var(--corner-tick), var(--corner-tick)),
+    linear-gradient(var(--corner-tick), var(--corner-tick)),
+    linear-gradient(var(--corner-tick), var(--corner-tick)),
+    linear-gradient(var(--corner-tick), var(--corner-tick)),
+    linear-gradient(var(--corner-tick), var(--corner-tick));
+  background-size:
+    9px 1px,
+    1px 9px,
+    9px 1px,
+    1px 9px,
+    9px 1px,
+    1px 9px,
+    9px 1px,
+    1px 9px;
+  background-position:
+    top left,
+    top left,
+    top right,
+    top right,
+    bottom left,
+    bottom left,
+    bottom right,
+    bottom right;
+}
+
+.arch-frame-accent::after {
+  background-image:
+    linear-gradient(var(--corner-tick-accent), var(--corner-tick-accent)),
+    linear-gradient(var(--corner-tick-accent), var(--corner-tick-accent)),
+    linear-gradient(var(--corner-tick-accent), var(--corner-tick-accent)),
+    linear-gradient(var(--corner-tick-accent), var(--corner-tick-accent)),
+    linear-gradient(var(--corner-tick-accent), var(--corner-tick-accent)),
+    linear-gradient(var(--corner-tick-accent), var(--corner-tick-accent)),
+    linear-gradient(var(--corner-tick-accent), var(--corner-tick-accent)),
+    linear-gradient(var(--corner-tick-accent), var(--corner-tick-accent));
+}
+
+/* Subtle pixelated dithered emerald glow panel for Section 05 */
+.pixel-emerald-halo {
+  background-color: var(--bg-surface);
+  background-image:
+    radial-gradient(ellipse 68% 55% at 50% 0%, var(--glow-emerald-soft), transparent 72%),
+    radial-gradient(var(--pixel-emerald-1) 1.5px, transparent 1.5px);
+  background-size:
+    100% 100%,
+    14px 14px;
+  background-position:
+    center top,
+    center top;
+}
+
+/* Display headline safety per Hallmark Floor rule 5 */
+.display-head {
+  overflow-wrap: break-word;
+  min-width: 0;
+}
+
+/* Hover-capable pointer-fine gating per Emil Kowalski */
+@media (hover: hover) and (pointer: fine) {
+  .hover-lift {
+    transition:
+      transform 180ms var(--ease-out),
+      border-color 180ms ease,
+      background-color 180ms ease;
+  }
+
+  .hover-lift:hover {
+    transform: translateY(-2px);
+    border-color: var(--border-strong);
+  }
+
+  .pixel-cell:hover {
+    transform: scale(1.22);
+  }
+
+  .row-hover {
+    transition: background-color 150ms ease;
+  }
+
+  .row-hover:hover {
+    background-color: var(--bg-interactive);
+  }
+}
+
+/* Pixel-matrix cell base transitions */
+.pixel-cell {
+  transition:
+    transform 180ms var(--ease-out),
+    opacity 220ms var(--ease-out),
+    background-color 220ms var(--ease-out);
+  will-change: transform, opacity;
+}
+
+/* Blur-masked Copy <-> Copied crossfade (Emil Kowalski) */
+.copy-morph-wrap {
+  position: relative;
+  display: inline-grid;
+  align-items: center;
+  justify-items: center;
+}
+
+.copy-morph-layer {
+  grid-area: 1 / 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  transition:
+    opacity 180ms var(--ease-out),
+    filter 180ms var(--ease-out),
+    transform 180ms var(--ease-out);
+}
+
+.copy-morph-layer[data-visible="true"] {
+  opacity: 1;
+  filter: blur(0px);
+  transform: scale(1);
+}
+
+.copy-morph-layer[data-visible="false"] {
+  opacity: 0;
+  filter: blur(2px);
+  transform: scale(0.96);
+  pointer-events: none;
+}
+
+/* Panel & scenario switch reveal (scale 0.98 + opacity 0 -> 1, never scale 0) */
+@keyframes panel-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.985) translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.panel-reveal {
+  animation: panel-enter 200ms var(--ease-out) both;
+}
+
+/* Staggered architectural card entrance (35-55ms non-uniform delays, max 220ms) */
+@keyframes card-stagger-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.stagger-card {
+  animation: card-stagger-enter 240ms var(--ease-out) both;
+}
+
+.stagger-delay-1 {
+  animation-delay: 0ms;
+}
+
+.stagger-delay-2 {
+  animation-delay: 45ms;
+}
+
+.stagger-delay-3 {
+  animation-delay: 85ms;
+}
+
+.stagger-delay-4 {
+  animation-delay: 130ms;
+}
+
+.stagger-delay-5 {
+  animation-delay: 175ms;
+}
+
+.stagger-delay-6 {
+  animation-delay: 215ms;
 }
 
 ::selection {
@@ -112,16 +365,13 @@ a:active {
   color: var(--text-primary);
 }
 
-/* Range input styling calibrated to dark console tokens */
-input[type="range"] {
-  accent-color: var(--accent-emerald);
-}
-
+/* Range & checkbox accents */
+input[type="range"],
 input[type="checkbox"] {
   accent-color: var(--accent-emerald);
 }
 
-/* Subtle scrollbar inside JSON code blocks */
+/* Subtle scrollbar inside code blocks */
 pre::-webkit-scrollbar,
 .scroll-slim::-webkit-scrollbar {
   height: 6px;
@@ -169,16 +419,46 @@ pre::-webkit-scrollbar-thumb,
 }
 
 .verdict-reveal {
-  animation: reveal-enter 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: reveal-enter 180ms var(--ease-out);
+}
+
+/* Gentle reduced-motion fallback (Emil Kowalski: opacity-only, no spatial movement) */
+@keyframes gentle-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
+  html,
+  body {
+    scroll-behavior: auto;
+  }
+
+  .panel-reveal,
+  .stagger-card,
+  .verdict-reveal {
+    animation: gentle-fade 160ms ease both;
+    animation-delay: 0ms;
+  }
+
+  button:not(:disabled):active,
+  a.tactile-btn:active,
+  .hover-lift:hover,
+  .pixel-cell:hover {
+    transform: none;
+  }
+
+  .copy-morph-layer {
+    filter: none;
+    transform: none;
+    transition: opacity 150ms ease;
+  }
+
+  .pixel-cell {
+    transition: background-color 160ms ease, opacity 160ms ease;
   }
 }

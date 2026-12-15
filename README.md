@@ -20,17 +20,19 @@ npm run ui
 
 The server also exposes `/SKILL.md`, `/llms.txt`, `/.well-known/firewall-attestation.json`, and a read-only Streamable HTTP MCP endpoint at `/mcp` (also deployable to Vercel via [`vercel.json`](vercel.json) and [`api/[...path].ts`](api/[...path].ts)).
 
-### 1. Firewall & Prompt Injection Arena (`BLOCK` on BONK Look-Alike)
-![Firewall blocking a Telegram BONK look-alike spoof with CoinGecko Pro evidence and Ed25519 signed receipt](docs/screenshots/01-firewall-bonk-block.png)
+### 1. Agent-First Landing Page & Interactive Pixel-Matrix Firewall
+![Agent Trade Firewall landing page with interactive pixel-matrix visualizer, 1-line SKILL.md setup, and 10 Playbooks](docs/screenshots/00-landing-hero.png)
 
-### 2. Visual Policy Studio & Plain-English Policy Compiler
-![Policy Studio compiling plain-English limits into a reviewed Draft Policy with explicit revision approval](docs/screenshots/02-policy-studio.png)
+### 2. Plain-English "What it means" & Real AI Agent MCP Preview
+![How Agent Trade Firewall evaluates a BONK look-alike spoof and returns a plain-English verdict with Ed25519 receipt](docs/screenshots/00b-landing-how-it-works.png)
 
 ### 3. Live Solana Pool Scout (CoinGecko Pro Megafilter)
 ![Live Solana Pool Scout powered by CoinGecko Pro Megafilter with 1-click Firewall evaluation](docs/screenshots/03-pool-scout-live.png)
 
 ### 4. Zero-Trust Receipt Verifier (Browser Web Crypto SHA-256 + Ed25519)
 ![Browser-side SHA-256 and Ed25519 Decision Receipt Verifier with 1-byte tamper simulation](docs/screenshots/04-receipt-verifier.png)
+
+**10 Real Agent Playbooks (MCP `stdio` + Streamable HTTP `/mcp` + `/SKILL.md`):** `evaluate` (Pre-Trade Firewall Gate), `check_this_call` (Telegram/X Shill & Prompt-Injection Triage), `token_safety_check`, `batch_token_safety` (up to 10 Mints), `price_sanity_check`, `exit_check` (25%/50%/100% Jupiter exit quotes), `launch_triage` (CoinGecko Pro Megafilter), `compile_policy` (Plain-English Policy Compiler), `verify_receipt` (SHA-256 + Ed25519), and `list_playbooks`.
 
 Data provided by [CoinGecko](https://www.coingecko.com). Powered by [CoinGecko API](https://www.coingecko.com/en/api/).
 

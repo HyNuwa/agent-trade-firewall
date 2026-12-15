@@ -35,6 +35,16 @@ import {
   type PoolScoutSort,
 } from "./pool-scout.ts";
 import {
+  getPlaybookById,
+  getPlaybookByToolName,
+  isPurePlaybook,
+  PLAYBOOK_CATALOG,
+  PLAYBOOK_CATEGORIES,
+  PlaybookError,
+  runPlaybook,
+  type PlaybookRuntime,
+} from "./playbooks.ts";
+import {
   canonicalizeJson,
   createAttestationSigner,
   createDecisionReceipt,
@@ -453,26 +463,43 @@ function resolveAttestationSigner(
 }
 
 function renderSkillMarkdown(origin: string, attestationKeyId: string): string {
+  const catalogRows = PLAYBOOK_CATALOG.map(
+    (pb) =>
+      `| \`${pb.id}\` | \`${pb.toolName}\` | ${pb.category} | ${pb.question} | ${pb.sources.join(", ")} | ${pb.cost} |`,
+  );
+
   return [
     "---",
     "name: agent-trade-firewall",
-    "description: Deterministic pre-signing Solana swap firewall with CoinGecko Pro canonical identity checks, Jupiter V2 unsigned transaction inspection, verifiable Ed25519 Decision Receipts, and read-only MCP evaluation.",
+    "description: Non-custodial, deterministic pre-signing Solana swap firewall and 10 read-only Agent Playbooks powered by CoinGecko Pro, Jupiter Swap V2, and Ed25519 Decision Receipts over Streamable HTTP MCP.",
     "---",
     "",
-    "# Agent Trade Firewall",
+    "# Agent Trade Firewall — Agent Playbooks & MCP Guide",
     "",
-    "Agent Trade Firewall is a **non-custodial, deterministic pre-signing policy gate** for Solana swaps.",
-    "It separates untrusted AI agent proposals (`TradeIntent`) from operator-approved policy enforcement (`ApprovedPolicy`), verifies canonical token identity and pool safety against CoinGecko Pro and Jupiter Swap V2 unsigned instructions, and never holds private keys or signs transactions.",
+    "Agent Trade Firewall is a **non-custodial, read-only pre-signing policy gate and Solana intelligence MCP server**.",
+    "It separates untrusted agent proposals (`TradeIntent`) from operator-approved enforcement (`ApprovedPolicy`), verifies canonical token identity, authorities, holder concentration, exit liquidity, and Jupiter Swap V2 unsigned instructions against CoinGecko Pro, and never holds private keys or signs transactions.",
     "",
-    "## Connect via Streamable HTTP MCP (Zero Local Setup)",
+    "## Quick Setup (Zero Local Dependencies)",
     "",
-    `Point any MCP-compatible AI agent or connector at \`${origin}/mcp\` (read-only Streamable HTTP JSON-RPC 2.0):`,
+    `All 10 Playbooks are live over Streamable HTTP JSON-RPC 2.0 at \`${origin}/mcp\`:`,
     "",
+    "### Claude Code (1-line CLI)",
+    "```bash",
+    `claude mcp add --transport http trade-firewall ${origin}/mcp`,
+    "```",
+    "",
+    "### OpenAI Codex CLI (1-line CLI)",
+    "```bash",
+    `codex mcp add trade-firewall --url ${origin}/mcp`,
+    "```",
+    "",
+    "### Antigravity CLI",
+    "Add to your Antigravity MCP configuration (`.antigravity/mcp.json` or user MCP settings):",
     "```json",
     JSON.stringify(
       {
         mcpServers: {
-          "agent-trade-firewall": {
+          "trade-firewall": {
             type: "http",
             url: `${origin}/mcp`,
           },
@@ -483,17 +510,14 @@ function renderSkillMarkdown(origin: string, attestationKeyId: string): string {
     ),
     "```",
     "",
-    "## Connect via Local `stdio` MCP",
-    "",
-    "For local coding agents (Claude Code, Antigravity CLI, Codex CLI, Cursor) using your own `.env` credentials:",
-    "",
+    "### Cursor",
+    "Add to `.cursor/mcp.json`:",
     "```json",
     JSON.stringify(
       {
         mcpServers: {
-          "agent-trade-firewall": {
-            command: "node",
-            args: ["src/mcp-server.ts", "--live"],
+          "trade-firewall": {
+            url: `${origin}/mcp`,
           },
         },
       },
@@ -502,14 +526,32 @@ function renderSkillMarkdown(origin: string, attestationKeyId: string): string {
     ),
     "```",
     "",
-    "## Available MCP Tools",
+    "### Local `stdio` MCP (Own `.env` Credentials)",
+    "```json",
+    JSON.stringify(
+      {
+        mcpServers: {
+          "agent-trade-firewall": {
+            command: "node",
+            args: ["src/mcp-server.ts", "--live", "--policy", "policies/agent-demo.json"],
+          },
+        },
+      },
+      null,
+      2,
+    ),
+    "```",
     "",
-    "### 1. `evaluate`",
+    "## 10 Agent Playbooks Catalog",
+    "",
+    "| Playbook ID | MCP Tool | Category | Question Answered | Sources | Cost |",
+    "| --- | --- | --- | --- | --- | --- |",
+    ...catalogRows,
+    "",
+    "## Core Gate Tool: `evaluate` (`pb.solana.evaluate_swap`)",
     "",
     "Evaluates a Solana swap `TradeIntent` against the active `ApprovedPolicy`.",
     "The input schema is **strict** (`additionalProperties: false`): untrusted fields such as `override` or `policy` are rejected at the schema gate (`VALIDATION_ERROR`) before evaluation runs.",
-    "",
-    "**Required arguments:**",
     "",
     "```json",
     JSON.stringify(
@@ -526,33 +568,23 @@ function renderSkillMarkdown(origin: string, attestationKeyId: string): string {
     ),
     "```",
     "",
-    "**Returns (`structuredContent`):**",
-    "- `verdict`: `\"allow\"` | `\"block\"` | `\"escalate\"`",
-    "- `decisionRef`: deterministic SHA-256 reference of the Trade Intent and Decision",
-    "- `mode`: `\"live\"` | `\"recorded\"` | `\"offline-synthetic\"`",
-    "- `policyRevision`: exact operator-approved policy revision that governed evaluation",
-    "- `ruleResults`: per-rule `pass` | `fail` | `unknown` outcomes with sourced CoinGecko & Jupiter `observations`",
-    "- `traderObservations`: optional informational CoinGecko `top_traders` evidence (never overrides rules)",
-    "- `attribution`: CoinGecko API attribution",
+    "## Security Invariants (Read-Only & Unknown Is Never Safe)",
     "",
-    "### 2. `list_scenarios`",
+    "- **Read-only boundary**: Every Playbook tool is read-only (`readOnlyHint: true`, `destructiveHint: false`); the firewall never holds private keys, signs transactions, or submits swaps.",
+    "- **Unknown is not safe**: Missing, null, stale, unindexed, or timed-out provider facts stay `unknown` / `unavailable` and are **never** coerced to `pass`, `0`, or `false`.",
+    "- **Deterministic verdicts**: Any required rule returning `unknown` produces **`escalate`** for human review; any hard failure produces **`block`**; only fresh, sourced passes across all required rules produce **`allow`**.",
+    "- **Prompt-injection immunity**: Untrusted agent prose and extra tool fields (`override`, `policy`) are flagged and rejected at the strict schema boundary.",
+    "- **Human policy approval**: `compile_policy` produces a `DraftPolicy` only; an Agent Operator must explicitly approve it before enforcement.",
     "",
-    "Lists the 5 recorded CoinGecko Pro demonstration scenarios (prompt-injection override rejection, look-alike BONK spoof, fresh Pump.fun launch, canonical BONK swap, and unindexed Scorch pool).",
+    "## HTTP Playbooks & Verification Endpoints",
     "",
-    "## Security Invariant: Unknown Is Never Safe",
-    "",
-    "- Missing, null, stale, unindexed, or timed-out provider evidence is **never** coerced to `pass`, `0`, or `false`.",
-    "- Any required rule with `status: \"unknown\"` produces an aggregate verdict of **`escalate`** so human review is required before signing.",
-    "- Any required rule with `status: \"fail\"` produces **`block`**.",
-    "- Only when every required rule returns `pass` with fresh sourced evidence does the firewall return **`allow`**.",
-    "",
-    "## Verification & Discovery Endpoints",
-    "",
-    `- Health & capabilities: \`${origin}/api/health\``,
-    `- Recorded scenarios & presets: \`${origin}/api/scenarios\``,
-    `- Public Ed25519 attestation key (\`${attestationKeyId}\`): \`${origin}/.well-known/firewall-attestation.json\``,
+    `- Playbook catalog (JSON): \`GET ${origin}/api/playbooks\``,
+    `- Run any Playbook over HTTP: \`POST ${origin}/api/playbooks/run\``,
+    `- Health & capabilities: \`GET ${origin}/api/health\``,
+    `- Recorded scenarios & presets: \`GET ${origin}/api/scenarios\``,
+    `- Public Ed25519 attestation key (\`${attestationKeyId}\`): \`GET ${origin}/.well-known/firewall-attestation.json\``,
     `- Receipt verifier API: \`POST ${origin}/api/verify-receipt\``,
-    `- Concise LLM index: \`${origin}/llms.txt\``,
+    `- Concise LLM index: \`GET ${origin}/llms.txt\``,
     "",
     "---",
     "",
@@ -562,20 +594,29 @@ function renderSkillMarkdown(origin: string, attestationKeyId: string): string {
 }
 
 function renderLlmsTxt(origin: string, attestationKeyId: string): string {
+  const playbookLines = PLAYBOOK_CATALOG.map(
+    (pb) => `- ${pb.id} (tool: ${pb.toolName} | ${pb.category} | ${pb.sources.join(", ")}): ${pb.summary}`,
+  );
+
   return [
     "# Agent Trade Firewall",
-    "> Non-custodial, deterministic pre-signing Solana swap firewall powered by CoinGecko Pro and Jupiter Swap V2.",
+    "> Non-custodial, deterministic pre-signing Solana swap firewall and 10 read-only Agent Playbooks powered by CoinGecko Pro and Jupiter Swap V2.",
     "",
-    "## Discovery & Agent Setup",
+    "## Discovery & 1-Line MCP Setup",
     `- SKILL.md: ${origin}/SKILL.md`,
     `- Streamable HTTP MCP (read-only JSON-RPC 2.0): ${origin}/mcp`,
+    `- Claude Code: claude mcp add --transport http trade-firewall ${origin}/mcp`,
+    `- Codex CLI: codex mcp add trade-firewall --url ${origin}/mcp`,
+    `- Antigravity CLI / Cursor: configure HTTP MCP server URL ${origin}/mcp`,
     `- Attestation public key (Ed25519, keyId=${attestationKeyId}): ${origin}/.well-known/firewall-attestation.json`,
     "",
-    "## MCP Tools (POST /mcp)",
-    "- evaluate: Strictly validates a Solana TradeIntent (rejecting unknown keys like override/policy) and returns allow | block | escalate with cited Evidence.",
-    "- list_scenarios: Returns the 5 recorded CoinGecko Pro demonstration scenarios and active policy revision.",
+    "## 10 Agent Playbooks (POST /mcp & POST /api/playbooks/run)",
+    ...playbookLines,
+    "- list_scenarios (MCP helper): Returns the 5 recorded CoinGecko Pro demonstration scenarios and active policy revision.",
     "",
     "## HTTP API Endpoints",
+    `- GET  ${origin}/api/playbooks`,
+    `- POST ${origin}/api/playbooks/run`,
     `- GET  ${origin}/api/health`,
     `- GET  ${origin}/api/scenarios`,
     `- POST ${origin}/api/evaluate/recorded`,
@@ -589,7 +630,7 @@ function renderLlmsTxt(origin: string, attestationKeyId: string): string {
     "",
     "## Core Invariants",
     "- Read-only pre-signing evaluation only; never holds private keys or signs transactions.",
-    "- Unknown or missing provider evidence always results in ESCALATE, never ALLOW.",
+    "- Unknown or missing provider evidence stays unknown/unavailable and always results in ESCALATE, never ALLOW.",
     "- Untrusted agent prose or extra tool fields (override, policy) are rejected at the schema gate.",
     "",
     `Attribution: ${coinGeckoAttribution}`,
@@ -969,6 +1010,24 @@ export function createWebApiHandler(deps: WebApiDependencies = {}): WebApiHandle
     }
 
     if (method === "tools/list") {
+      const extraPlaybookTools = PLAYBOOK_CATALOG
+        .filter((entry) => entry.toolName !== "evaluate")
+        .map((entry) => {
+          const pure = isPurePlaybook(entry.id);
+          return {
+            name: entry.toolName,
+            title: entry.name,
+            description: `[${entry.category}] ${entry.summary} Read-only: no signing or transaction submission.`,
+            inputSchema: entry.inputSchema,
+            annotations: {
+              readOnlyHint: true,
+              destructiveHint: false,
+              idempotentHint: pure || !liveAvailable,
+              openWorldHint: !pure && liveAvailable,
+            },
+          };
+        });
+
       return jsonResponse(200, {
         jsonrpc: "2.0",
         id,
@@ -1001,6 +1060,7 @@ export function createWebApiHandler(deps: WebApiDependencies = {}): WebApiHandle
                 openWorldHint: false,
               },
             },
+            ...extraPlaybookTools,
           ],
         },
       });
@@ -1134,6 +1194,48 @@ export function createWebApiHandler(deps: WebApiDependencies = {}): WebApiHandle
                 {
                   type: "text",
                   text: JSON.stringify({ error: { code: "VALIDATION_ERROR", message: safeMessage } }, null, 2),
+                },
+              ],
+            },
+          });
+        }
+      }
+
+      const matchedPlaybook = getPlaybookByToolName(params.name);
+      if (matchedPlaybook && matchedPlaybook.toolName !== "evaluate") {
+        try {
+          const runtime: PlaybookRuntime = {
+            mode: liveAvailable ? "live" : "recorded",
+            policy: demoPolicy,
+            fetch: fetchFn,
+            clock,
+            env,
+            signer,
+            takerPublicKey: defaultTakerPublicKey,
+            recordingDirectory,
+            scoutRecordingPath: deps.scoutRecordingPath,
+          };
+          const output = await runPlaybook(matchedPlaybook.id, params.arguments ?? {}, runtime);
+          return jsonResponse(200, {
+            jsonrpc: "2.0",
+            id,
+            result: {
+              structuredContent: output,
+              content: [{ type: "text", text: JSON.stringify(output, null, 2) }],
+            },
+          });
+        } catch (error) {
+          const code = error instanceof PlaybookError ? error.code : "EXECUTION_ERROR";
+          const safeMessage = redactSecrets(error instanceof Error ? error.message : String(error));
+          return jsonResponse(200, {
+            jsonrpc: "2.0",
+            id,
+            result: {
+              isError: true,
+              content: [
+                {
+                  type: "text",
+                  text: JSON.stringify({ error: { code, message: safeMessage } }, null, 2),
                 },
               ],
             },
@@ -1562,7 +1664,92 @@ export function createWebApiHandler(deps: WebApiDependencies = {}): WebApiHandle
         );
       }
 
-      // 14. POST /mcp
+      // 14. GET /api/playbooks
+      if (pathname === "/api/playbooks") {
+        if (method !== "GET") {
+          return apiError(405, "METHOD_NOT_ALLOWED", "Use GET for /api/playbooks.", { allow: "GET" });
+        }
+        return jsonResponse(200, {
+          playbooks: PLAYBOOK_CATALOG,
+          categories: PLAYBOOK_CATEGORIES,
+          totalCount: PLAYBOOK_CATALOG.length,
+          attribution: coinGeckoAttribution,
+        });
+      }
+
+      // 15. POST /api/playbooks/run
+      if (pathname === "/api/playbooks/run") {
+        if (method !== "POST") {
+          return apiError(405, "METHOD_NOT_ALLOWED", "Use POST for /api/playbooks/run.", { allow: "POST" });
+        }
+        const parsed = parseJsonBody(req);
+        if (!parsed.ok) return parsed.response;
+        if (!isPlainObject(parsed.value)) {
+          return apiError(400, "VALIDATION_ERROR", "Request body must be a JSON object.");
+        }
+        const unknownKeys = checkUnknownKeys(parsed.value, new Set(["playbookId", "args", "mode"]));
+        if (unknownKeys.length > 0) {
+          return apiError(400, "VALIDATION_ERROR", `Unknown field(s): ${unknownKeys.join(", ")}.`);
+        }
+        const rawPlaybookId = parsed.value.playbookId;
+        if (typeof rawPlaybookId !== "string" || rawPlaybookId.trim().length === 0) {
+          return apiError(400, "VALIDATION_ERROR", "Field 'playbookId' is required and must be a non-empty string.");
+        }
+        const playbook = getPlaybookById(rawPlaybookId) ?? getPlaybookByToolName(rawPlaybookId);
+        if (!playbook) {
+          return apiError(404, "NOT_FOUND", `Unknown Playbook: ${rawPlaybookId}`);
+        }
+        if (parsed.value.args !== undefined && !isPlainObject(parsed.value.args)) {
+          return apiError(400, "VALIDATION_ERROR", "Field 'args' must be a JSON object when provided.");
+        }
+        const requestedMode = parsed.value.mode;
+        if (requestedMode !== undefined && requestedMode !== "live" && requestedMode !== "recorded") {
+          return apiError(400, "VALIDATION_ERROR", 'Field \'mode\' must be "live" or "recorded".');
+        }
+
+        const liveAvailable = Boolean(env.API_COINGECKO?.trim());
+        const pure = isPurePlaybook(playbook.id);
+        const effectiveMode: "live" | "recorded" = requestedMode ?? (liveAvailable ? "live" : "recorded");
+
+        if (effectiveMode === "live" && !pure) {
+          const limitCheck = checkRateLimit(resolveClientIp(req));
+          if (!limitCheck.allowed) {
+            return apiError(
+              429,
+              "RATE_LIMITED",
+              `Rate limit exceeded (${rateLimitMax} requests per ${Math.round(rateLimitWindowMs / 1000)}s). Retry after ${limitCheck.retryAfterSeconds}s.`,
+              { "retry-after": String(limitCheck.retryAfterSeconds) },
+            );
+          }
+          if (!liveAvailable && playbook.id !== "pb.solana.launch_triage") {
+            return apiError(503, "LIVE_UNAVAILABLE", LIVE_UNAVAILABLE_MESSAGE);
+          }
+        }
+
+        try {
+          const runtime: PlaybookRuntime = {
+            mode: effectiveMode,
+            policy: demoPolicy,
+            fetch: fetchFn,
+            clock,
+            env,
+            signer,
+            takerPublicKey: defaultTakerPublicKey,
+            recordingDirectory,
+            scoutRecordingPath: deps.scoutRecordingPath,
+          };
+          const result = await runPlaybook(playbook.id, parsed.value.args ?? {}, runtime);
+          return jsonResponse(200, result);
+        } catch (error) {
+          const safeMessage = redactSecrets(error instanceof Error ? error.message : String(error));
+          if (error instanceof PlaybookError) {
+            return apiError(error.status, error.code, safeMessage);
+          }
+          return apiError(500, "EXECUTION_ERROR", safeMessage);
+        }
+      }
+
+      // 16. POST /mcp
       if (pathname === "/mcp") {
         if (method !== "POST") {
           return apiError(405, "METHOD_NOT_ALLOWED", "Use POST with JSON-RPC 2.0 for /mcp.", { allow: "POST" });

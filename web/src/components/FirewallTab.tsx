@@ -132,6 +132,11 @@ export type PendingMintCheck = {
   nonce: number;
 };
 
+export type PendingScenarioRequest = {
+  id: ScenarioId;
+  nonce: number;
+};
+
 type FirewallTabProps = {
   scenarios: ScenarioMeta[];
   activePolicy: PolicyDocument | null;
@@ -139,6 +144,8 @@ type FirewallTabProps = {
   liveAvailable: boolean;
   pendingMintCheck: PendingMintCheck | null;
   onConsumePendingMintCheck: () => void;
+  pendingScenario?: PendingScenarioRequest | null;
+  onConsumePendingScenario?: () => void;
   onReceiptProduced: (receipt: DecisionReceipt) => void;
   onOpenVerifierWithReceipt: (receipt: DecisionReceipt) => void;
 };
@@ -150,6 +157,8 @@ export function FirewallTab({
   liveAvailable,
   pendingMintCheck,
   onConsumePendingMintCheck,
+  pendingScenario,
+  onConsumePendingScenario,
   onReceiptProduced,
   onOpenVerifierWithReceipt,
 }: FirewallTabProps) {
@@ -238,13 +247,28 @@ export function FirewallTab({
     }
   }
 
-  // Auto-load lookalike scenario once on mount so the Verdict Card is immediately populated
+  // Auto-load initial scenario once on mount (honoring any pendingScenario jump from Landing Page)
   useEffect(() => {
     if (initialLoadedRef.current) return;
     initialLoadedRef.current = true;
+    if (pendingScenario) {
+      const targetId = pendingScenario.id;
+      onConsumePendingScenario?.();
+      void runScenario(targetId);
+      return;
+    }
     void runScenario("lookalike");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Handle subsequent scenario jumps from Landing Page while Workbench is mounted
+  useEffect(() => {
+    if (!pendingScenario) return;
+    const targetId = pendingScenario.id;
+    onConsumePendingScenario?.();
+    void runScenario(targetId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingScenario?.nonce]);
 
   // Re-evaluate active recorded scenario if user approves a custom policy
   const prevPolicyRevisionRef = useRef<string | null>(null);

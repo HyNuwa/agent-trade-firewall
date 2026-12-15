@@ -5,6 +5,8 @@ import type {
   HealthResponse,
   OverrideResponse,
   ParseMessageResponse,
+  PlaybookRunResponse,
+  PlaybooksResponse,
   PolicyApproveResponse,
   PolicyCompileResponse,
   PolicyDocument,
@@ -167,5 +169,19 @@ export function pingHttpMcpToolsList(): Promise<unknown> {
       method: "tools/list",
       params: {},
     }),
+  });
+}
+
+export function fetchPlaybooks(): Promise<PlaybooksResponse> {
+  return requestJson<PlaybooksResponse>("/api/playbooks");
+}
+
+export function runPlaybook(payload: {
+  playbookId: string;
+  input?: Record<string, unknown>;
+}): Promise<PlaybookRunResponse> {
+  return requestJson<PlaybookRunResponse>("/api/playbooks/run", {
+    method: "POST",
+    body: JSON.stringify(payload),
   });
 }

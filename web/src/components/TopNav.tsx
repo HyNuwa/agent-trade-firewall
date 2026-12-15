@@ -1,4 +1,5 @@
 import {
+  ArrowLeft,
   Binoculars,
   Broadcast,
   Database,
@@ -12,6 +13,7 @@ import type { WorkspaceTab } from "../types";
 type TopNavProps = {
   activeTab: WorkspaceTab;
   onSelectTab: (tab: WorkspaceTab) => void;
+  onBackToOverview?: () => void;
   activePolicyRevision: string;
   isCustomPolicy: boolean;
   liveAvailable: boolean;
@@ -33,6 +35,7 @@ const NAV_ITEMS: ReadonlyArray<{
 export function TopNav({
   activeTab,
   onSelectTab,
+  onBackToOverview,
   activePolicyRevision,
   isCustomPolicy,
   liveAvailable,
@@ -41,18 +44,32 @@ export function TopNav({
   return (
     <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]/95 backdrop-blur-sm">
       <div className="max-w-[1320px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-        <button
-          type="button"
-          onClick={() => onSelectTab("firewall")}
-          className="flex items-center gap-2.5 text-left shrink-0 cursor-pointer rounded-md py-1"
-        >
-          <span className="flex items-center justify-center w-8 h-8 rounded-md bg-[var(--accent-emerald-surface)] border border-[var(--accent-emerald-border)] text-[var(--accent-emerald)]">
-            <ShieldCheck size={18} weight="regular" />
-          </span>
-          <span className="font-semibold text-[15px] tracking-tight text-[var(--text-primary)] whitespace-nowrap">
-            Agent Trade Firewall
-          </span>
-        </button>
+        <div className="flex items-center gap-2.5 shrink-0 min-w-0">
+          {onBackToOverview ? (
+            <button
+              type="button"
+              onClick={onBackToOverview}
+              aria-label="Back to Overview landing page"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-interactive)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] whitespace-nowrap cursor-pointer"
+            >
+              <ArrowLeft size={14} weight="regular" />
+              <span>Overview</span>
+            </button>
+          ) : null}
+
+          <button
+            type="button"
+            onClick={() => onSelectTab("firewall")}
+            className="flex items-center gap-2.5 text-left shrink-0 cursor-pointer rounded-md py-1"
+          >
+            <span className="flex items-center justify-center w-8 h-8 rounded-md bg-[var(--accent-emerald-surface)] border border-[var(--accent-emerald-border)] text-[var(--accent-emerald)]">
+              <ShieldCheck size={18} weight="regular" />
+            </span>
+            <span className="font-semibold text-[15px] tracking-tight text-[var(--text-primary)] whitespace-nowrap hidden sm:inline">
+              Agent Trade Firewall
+            </span>
+          </button>
+        </div>
 
         <nav aria-label="Primary workspaces" className="hidden lg:flex items-center gap-1">
           {NAV_ITEMS.map((item) => {

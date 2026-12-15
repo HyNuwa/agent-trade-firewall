@@ -1,5 +1,39 @@
 export type WorkspaceTab = "firewall" | "policy" | "scout" | "verify" | "connect";
 
+export type PlaybookCatalogItem = {
+  id: string;
+  toolName: string;
+  name: string;
+  category: string;
+  summary: string;
+  question: string;
+  sources: string[];
+  cost: string;
+  samplePrompt: string;
+  workbenchTab: WorkspaceTab;
+  inputSchema: Record<string, unknown>;
+};
+
+export type PlaybooksResponse = {
+  playbooks: PlaybookCatalogItem[];
+  categories: string[];
+  totalCount: number;
+  attribution: string;
+};
+
+export type PlaybookRunResponse = {
+  playbookId: string;
+  toolName: string;
+  provenance: "live" | "recorded" | "synthetic" | string;
+  summary: string;
+  riskLevel?: string;
+  verdict?: "allow" | "block" | "escalate" | "rejected" | string;
+  signals?: Array<{ label: string; status: string; detail?: string }>;
+  data: unknown;
+  receipt?: DecisionReceipt;
+  attribution: string;
+};
+
 export type TradeIntent = {
   network: "solana";
   walletRef: string;

@@ -5,6 +5,14 @@ import { coinGeckoAttribution } from "./coingecko.ts";
 import { createOfflineEvaluator, type Decision } from "./evaluate.ts";
 import { gatherEvidence, type EvidenceClients } from "./gather-evidence.ts";
 import { requireApprovedPolicy, type ApprovedPolicy } from "./policy.ts";
+import {
+  isPurePlaybook,
+  PLAYBOOK_CATALOG,
+  PlaybookError,
+  runPlaybook,
+  type PlaybookCatalogEntry,
+  type PlaybookRuntime,
+} from "./playbooks.ts";
 import { evaluateReplayTrade, parseTradeIntent, type ReplayEvaluationError } from "./replay-evaluate.ts";
 import { type LoadedReplayBundle } from "./replay.ts";
 import { type ReviewProposal, type ReviewWriter } from "./squads-review.ts";
@@ -128,10 +136,47 @@ const evaluateOutputJsonSchema = {
   },
 } as const;
 
-function errorResult(payload: ReplayEvaluationError) {
+function errorResult(payload: { error: { code: string; message: string } }) {
   return {
     isError: true as const,
     content: [{ type: "text" as const, text: JSON.stringify(payload, null, 2) }],
+  };
+}
+
+const OFFLINE_SYNTHETIC_PLAYBOOK_TOOLS = new Set([
+  "launch_triage",
+  "compile_policy",
+  "verify_receipt",
+  "list_playbooks",
+]);
+
+function additionalPlaybooksForMode(mode: "live" | "recorded" | "offline-synthetic"): readonly PlaybookCatalogEntry[] {
+  const extras = PLAYBOOK_CATALOG.filter((entry) => entry.toolName !== "evaluate");
+  if (mode === "offline-synthetic") {
+    return extras.filter((entry) => OFFLINE_SYNTHETIC_PLAYBOOK_TOOLS.has(entry.toolName));
+  }
+  return extras;
+}
+
+function buildPlaybookRuntime(options: LoadedReplayBundle | GatherOptions): PlaybookRuntime {
+  if (!("mode" in options)) {
+    return {
+      mode: "recorded",
+      policy: options.policy,
+    };
+  }
+  if (options.mode === "recorded") {
+    return {
+      mode: "recorded",
+      policy: options.policy,
+      replayClients: options.replayClients,
+    };
+  }
+  return {
+    mode: "live",
+    policy: options.policy,
+    clients: options.clients,
+    clock: options.clients.clock,
   };
 }
 
@@ -170,6 +215,9 @@ export function createFirewallMcpServer(options: LoadedReplayBundle | GatherOpti
     { capabilities: { tools: {} } },
   );
 
+  const extraPlaybooks = additionalPlaybooksForMode(mode);
+  const extraPlaybooksByName = new Map(extraPlaybooks.map((entry) => [entry.toolName, entry]));
+
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: [
       {
@@ -193,29 +241,61 @@ export function createFirewallMcpServer(options: LoadedReplayBundle | GatherOpti
           openWorldHint: mode === "live",
         },
       },
+      ...extraPlaybooks.map((entry) => {
+        const pure = isPurePlaybook(entry.id);
+        return {
+          name: entry.toolName,
+          title: entry.name,
+          description: `[${entry.category}] ${entry.summary} Read-only: no signing or transaction submission.`,
+          inputSchema: entry.inputSchema,
+          annotations: {
+            readOnlyHint: true,
+            destructiveHint: false,
+            idempotentHint: pure || mode !== "live",
+            openWorldHint: !pure && mode === "live",
+          },
+        };
+      }),
     ],
   }));
 
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
-    if (request.params.name !== "evaluate") {
+    if (request.params.name === "evaluate") {
+      try {
+        const decision = await evaluateTrade(options, request.params.arguments);
+        if ("error" in decision) return errorResult(decision);
+        evaluateOutputSchema.parse(decision);
+        const reviewed = review && decision.mode === "live" && decision.verdict === "escalate"
+          ? { ...decision, reviewProposal: await handOffReview(review, decision) }
+          : decision;
+        const output = mode === "offline-synthetic" ? reviewed : { ...reviewed, attribution: coinGeckoAttribution };
+        return {
+          structuredContent: output as unknown as Record<string, unknown>,
+          content: [{ type: "text" as const, text: JSON.stringify(output, null, 2) }],
+        };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        return errorResult({ error: { code: "VALIDATION_ERROR", message } });
+      }
+    }
+
+    const playbook = extraPlaybooksByName.get(request.params.name);
+    if (!playbook) {
       throw new McpError(ErrorCode.MethodNotFound, `Unknown tool: ${request.params.name}`);
     }
 
     try {
-      const decision = await evaluateTrade(options, request.params.arguments);
-      if ("error" in decision) return errorResult(decision);
-      evaluateOutputSchema.parse(decision);
-      const reviewed = review && decision.mode === "live" && decision.verdict === "escalate"
-        ? { ...decision, reviewProposal: await handOffReview(review, decision) }
-        : decision;
-      const output = mode === "offline-synthetic" ? reviewed : { ...reviewed, attribution: coinGeckoAttribution };
+      const result = await runPlaybook(playbook.id, request.params.arguments, buildPlaybookRuntime(options));
       return {
-        structuredContent: output as unknown as Record<string, unknown>,
-        content: [{ type: "text" as const, text: JSON.stringify(output, null, 2) }],
+        structuredContent: result as unknown as Record<string, unknown>,
+        content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }],
       };
     } catch (error) {
+      if (error instanceof PlaybookError) {
+        return errorResult({ error: { code: error.code, message: error.message } });
+      }
       const message = error instanceof Error ? error.message : String(error);
-      return errorResult({ error: { code: "VALIDATION_ERROR", message } });
+      return errorResult({ error: { code: "EXECUTION_ERROR", message } });
     }
   });
 
