@@ -150,7 +150,7 @@ const STEPS: ReadonlyArray<{ number: string; title: string; body: string; delayC
   },
   {
     number: "02",
-    title: "Firewall checks",
+    title: "Mako checks",
     body: "The MCP gate strips injected overrides and evaluates up to 14 deterministic policy rules.",
     delayClass: "stagger-delay-2",
   },
@@ -194,7 +194,7 @@ export function HowItWorksSection({ onJumpToPlaybooks }: HowItWorksSectionProps)
       <div className="mt-8 grid grid-cols-1 lg:grid-cols-12 gap-6 items-end">
         <div className="lg:col-span-7">
           <h2 className="display-head text-3xl sm:text-4xl font-bold tracking-[-0.025em] text-[var(--text-primary)] leading-[1.1]">
-            Ask your agent. Get a deterministic verdict.
+            Is this the <em>real BONK?</em>
           </h2>
         </div>
         <div className="lg:col-span-5 flex flex-col items-start lg:items-end gap-3">
@@ -207,7 +207,7 @@ export function HowItWorksSection({ onJumpToPlaybooks }: HowItWorksSectionProps)
             onClick={onJumpToPlaybooks}
             className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--accent-neon)] hover:text-[var(--accent-emerald-hover)] cursor-pointer"
           >
-            <span>Explore 10 Playbooks</span>
+            <span>Explore playbooks</span>
             <ArrowRight size={15} weight="regular" />
           </button>
         </div>
@@ -237,7 +237,7 @@ export function HowItWorksSection({ onJumpToPlaybooks }: HowItWorksSectionProps)
           <div>
             <p className="text-sm font-semibold text-[var(--text-primary)]">An example answer</p>
             <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-              Compare how the firewall treats a look-alike spoof against canonical BONK.
+              Compare two recorded examples of tokens with the same ticker.
             </p>
           </div>
 
@@ -339,7 +339,7 @@ export function HowItWorksSection({ onJumpToPlaybooks }: HowItWorksSectionProps)
                       />
                     )}
                     <span className="text-sm font-semibold text-[var(--text-primary)]">
-                      Agent Trade Firewall
+                      Mako
                     </span>
                   </div>
 
