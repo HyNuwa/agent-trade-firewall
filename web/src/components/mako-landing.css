@@ -501,6 +501,32 @@ a.cl-attr-source:hover {
   color: var(--mako-ink-muted);
 }
 
+.cl-provider-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.cl-provider-logo {
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.cl-provider-logo-sm {
+  width: 14px;
+  height: 14px;
+}
+
+.cl-source-list {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
 /* =========================================================================
    FLOATING VERIFICATION INSTRUMENT — MOCKUP 1 FIDELITY + VERIFIED CLIMAX
    ========================================================================= */

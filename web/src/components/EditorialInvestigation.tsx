@@ -114,7 +114,7 @@ const INVESTIGATIONS: Record<EditorialScenarioKey, InvestigationData> = {
         facts: [
           { k: "Decision ref", v: "f21c8db9…486ec0" },
           { k: "Attestation", v: "Ed25519 payload integrity" },
-          { k: "Provenance", v: "Recorded CoinGecko Pro + Jupiter" },
+          { k: "Provenance", v: "Recorded CoinGecko + Jupiter" },
         ],
       },
     ],
@@ -173,7 +173,7 @@ const INVESTIGATIONS: Record<EditorialScenarioKey, InvestigationData> = {
         code: "02",
         label: "Evidence",
         headline: "Deep Whirlpool liquidity and tight quote alignment.",
-        body: "CoinGecko confirms DezXAZ…pPB263 as canonical BONK. Jupiter Swap V2 routes through a 227-day Orca Whirlpool with $189,574 reserve and 12.68 bps spread.",
+        body: "CoinGecko confirms DezXAZ…pPB263 as canonical BONK. Jupiter routes through a 227-day Orca Whirlpool with $189,574 reserve and 12.68 bps spread.",
         facts: [
           { k: "Canonical mint", v: "Matches DezX…B263", status: "pass" },
           { k: "Pool reserve & age", v: "$189,574 · 227d", status: "pass" },
@@ -213,7 +213,7 @@ const INVESTIGATIONS: Record<EditorialScenarioKey, InvestigationData> = {
         facts: [
           { k: "Decision ref", v: "a690f02f…dcd49e" },
           { k: "Attestation", v: "Ed25519 payload integrity" },
-          { k: "Provenance", v: "Recorded CoinGecko Pro + Jupiter" },
+          { k: "Provenance", v: "Recorded CoinGecko + Jupiter" },
         ],
       },
     ],

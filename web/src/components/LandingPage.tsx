@@ -152,6 +152,20 @@ const EVIDENCE_LEDGER: ReadonlyArray<{
   },
 ];
 
+const PROVIDER_LOGO_MAP: ReadonlyArray<{ match: RegExp; label: string; logo: string }> = [
+  { match: /coingecko/i, label: "CoinGecko", logo: "/mako/logos/coingecko.webp" },
+  { match: /jupiter/i, label: "Jupiter", logo: "/mako/logos/jupiter.webp" },
+  { match: /solana/i, label: "Solana", logo: "/mako/logos/solana.webp" },
+];
+
+function formatSourceLabel(raw: string): { label: string; logo?: string } {
+  const hit = PROVIDER_LOGO_MAP.find((entry) => entry.match.test(raw));
+  if (hit) {
+    return { label: hit.label, logo: hit.logo };
+  }
+  return { label: raw };
+}
+
 function getSkillUrl(): string {
   if (typeof window === "undefined") {
     return "/SKILL.md";
@@ -351,18 +365,46 @@ export function LandingPage({
                   href="https://www.coingecko.com/en/api/"
                   target="_blank"
                   rel="noreferrer"
-                  className="cl-attr-source"
+                  className="cl-attr-source cl-provider-inline"
                 >
-                  CoinGecko Pro
+                  <img
+                    src="/mako/logos/coingecko.webp"
+                    alt=""
+                    aria-hidden="true"
+                    className="cl-provider-logo"
+                    loading="eager"
+                    decoding="sync"
+                  />
+                  <span>CoinGecko</span>
                 </a>
                 <span className="cl-attr-dot" aria-hidden="true">
                   ·
                 </span>
-                <span className="cl-attr-source">Jupiter Swap V2</span>
+                <span className="cl-attr-source cl-provider-inline">
+                  <img
+                    src="/mako/logos/jupiter.webp"
+                    alt=""
+                    aria-hidden="true"
+                    className="cl-provider-logo"
+                    loading="eager"
+                    decoding="sync"
+                  />
+                  <span>Jupiter</span>
+                </span>
                 <span className="cl-attr-dot" aria-hidden="true">
                   ·
                 </span>
-                <span className="cl-attr-source">Solana RPC</span>
+                <span className="cl-attr-source cl-provider-inline">
+                  <img
+                    src="/mako/logos/solana.webp"
+                    alt=""
+                    aria-hidden="true"
+                    className="cl-provider-logo"
+                    loading="eager"
+                    decoding="sync"
+                  />
+                  <span>Solana</span>
+                </span>
               </div>
 
               <div className="cl-attribution-right">
@@ -580,7 +622,26 @@ export function LandingPage({
                               </div>
                               <div>
                                 <dt>Sources</dt>
-                                <dd>{item.sources.join(" · ")}</dd>
+                                <dd className="cl-source-list">
+                                  {item.sources.map((src, sIdx) => {
+                                    const info = formatSourceLabel(src);
+                                    return (
+                                      <span key={`${src}-${sIdx}`} className="cl-provider-inline">
+                                        {info.logo && (
+                                          <img
+                                            src={info.logo}
+                                            alt=""
+                                            aria-hidden="true"
+                                            className="cl-provider-logo cl-provider-logo-sm"
+                                            loading="eager"
+                                            decoding="sync"
+                                          />
+                                        )}
+                                        <span>{info.label}</span>
+                                      </span>
+                                    );
+                                  })}
+                                </dd>
                               </div>
                               <div>
                                 <dt>Access</dt>
@@ -954,15 +1015,44 @@ export function LandingPage({
                         href="https://www.coingecko.com/en/api/"
                         target="_blank"
                         rel="noreferrer"
+                        className="cl-provider-inline"
                       >
-                        CoinGecko Pro
+                        <img
+                          src="/mako/logos/coingecko.webp"
+                          alt=""
+                          aria-hidden="true"
+                          className="cl-provider-logo"
+                          loading="eager"
+                          decoding="sync"
+                        />
+                        <span>CoinGecko</span>
                       </a>
                     </li>
                     <li>
-                      <a href="#how-it-works">Jupiter Swap V2</a>
+                      <a href="#how-it-works" className="cl-provider-inline">
+                        <img
+                          src="/mako/logos/jupiter.webp"
+                          alt=""
+                          aria-hidden="true"
+                          className="cl-provider-logo"
+                          loading="eager"
+                          decoding="sync"
+                        />
+                        <span>Jupiter</span>
+                      </a>
                     </li>
                     <li>
-                      <a href="#agent-firewall">Solana RPC</a>
+                      <a href="#agent-firewall" className="cl-provider-inline">
+                        <img
+                          src="/mako/logos/solana.webp"
+                          alt=""
+                          aria-hidden="true"
+                          className="cl-provider-logo"
+                          loading="eager"
+                          decoding="sync"
+                        />
+                        <span>Solana</span>
+                      </a>
                     </li>
                     <li>
                       <a href="#agent-firewall">Squads v4 Devnet</a>
