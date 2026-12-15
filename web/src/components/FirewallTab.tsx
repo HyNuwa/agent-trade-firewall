@@ -459,14 +459,17 @@ export function FirewallTab({
                 Agent Trade Firewall
               </span>
               <ArrowRight size={13} weight="regular" className="text-[var(--text-muted)] shrink-0" />
-              <span className="px-2.5 py-1 rounded-md bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[var(--text-secondary)] font-mono text-[11px]">
-                CoinGecko Pro
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[var(--text-secondary)] font-mono text-[11px]">
+                <img src="/mako/logos/coingecko.webp" alt="" aria-hidden="true" className="w-3.5 h-3.5 object-contain" />
+                <span>CoinGecko</span>
               </span>
-              <span className="px-2.5 py-1 rounded-md bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[var(--text-secondary)] font-mono text-[11px]">
-                Jupiter V2
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[var(--text-secondary)] font-mono text-[11px]">
+                <img src="/mako/logos/jupiter.webp" alt="" aria-hidden="true" className="w-3.5 h-3.5 object-contain" />
+                <span>Jupiter</span>
               </span>
-              <span className="px-2.5 py-1 rounded-md bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[var(--text-secondary)] font-mono text-[11px]">
-                Solana RPC
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[var(--text-secondary)] font-mono text-[11px]">
+                <img src="/mako/logos/solana.webp" alt="" aria-hidden="true" className="w-3.5 h-3.5 object-contain" />
+                <span>Solana</span>
               </span>
               <span className="px-2.5 py-1 rounded-md bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[var(--text-secondary)] font-mono text-[11px]">
                 Squads v4
@@ -488,10 +491,10 @@ export function FirewallTab({
       </section>
 
       {/* 5-Scenario Quick Strip */}
-      <section aria-label="Recorded CoinGecko Pro scenarios" className="space-y-2.5">
+      <section aria-label="Recorded CoinGecko scenarios" className="space-y-2.5">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="text-sm font-medium text-[var(--text-primary)]">
-            Recorded CoinGecko Pro scenarios
+            Recorded CoinGecko scenarios
           </h2>
           <p className="text-xs text-[var(--text-muted)]">
             Zero API keys or wallet required. Click any scenario to replay real captured evidence.
@@ -714,7 +717,7 @@ export function FirewallTab({
                     className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-md text-xs font-semibold bg-[var(--accent-emerald)] hover:bg-[var(--accent-emerald-hover)] disabled:opacity-45 disabled:cursor-not-allowed text-[var(--text-on-accent)] whitespace-nowrap transition-[background-color,transform] duration-150 active:scale-[0.98] cursor-pointer"
                   >
                     <Lightning size={15} weight="bold" />
-                    <span>Evaluate Live (CoinGecko Pro)</span>
+                    <span>Evaluate Live (CoinGecko)</span>
                   </button>
                 </div>
 

@@ -30,12 +30,13 @@ import {
 } from "./components/FirewallTab";
 import { Footer } from "./components/Footer";
 import { LandingPage } from "./components/LandingPage";
+import { PlaybookLab } from "./components/PlaybookLab";
 import { PolicyStudioTab } from "./components/PolicyStudioTab";
 import { PoolScoutTab } from "./components/PoolScoutTab";
 import { TopNav } from "./components/TopNav";
 import { VerifyReceiptTab } from "./components/VerifyReceiptTab";
 
-type AppView = "landing" | "workbench";
+type AppView = "landing" | "workbench" | "playbooks";
 
 const VALID_TABS: ReadonlySet<string> = new Set<WorkspaceTab>([
   "firewall",
@@ -57,6 +58,10 @@ function parseRouteFromLocation(): {
   const hash = window.location.hash.replace(/^#/, "").trim();
   const pathname = window.location.pathname.replace(/\/+$/, "");
 
+  if (hash === "playbooks") {
+    return { view: "playbooks", tab: "firewall", sectionId: null };
+  }
+
   if (pathname === "/workbench" || hash === "workbench" || hash.startsWith("workbench/")) {
     const maybeTab = hash.startsWith("workbench/") ? hash.slice("workbench/".length) : "";
     const tab: WorkspaceTab = VALID_TABS.has(maybeTab) ? (maybeTab as WorkspaceTab) : "firewall";
@@ -74,6 +79,14 @@ export function App() {
   const initialRoute = parseRouteFromLocation();
 
   const [view, setView] = useState<AppView>(initialRoute.view);
+  useEffect(() => {
+    const titles = {
+      landing: "Mako — Solana Playbooks for AI Agents",
+      workbench: "Workbench — Mako",
+      playbooks: "Playbooks — Mako",
+    };
+    document.title = titles[view];
+  }, [view]);
   const [activeTab, setActiveTab] = useState<WorkspaceTab>(initialRoute.tab);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [healthLoaded, setHealthLoaded] = useState(false);
@@ -101,6 +114,7 @@ export function App() {
     function handleRouteChange() {
       const next = parseRouteFromLocation();
       setView(next.view);
+      if (!next.sectionId) window.scrollTo(0, 0);
       if (next.view === "workbench") {
         setActiveTab(next.tab);
       } else if (next.sectionId) {
@@ -251,6 +265,10 @@ export function App() {
 
   const activePolicyRevision =
     activePolicy?.revision ?? health?.demoPolicyRevision ?? "provider-demo-v3";
+
+  if (view === "playbooks") {
+    return <PlaybookLab playbooks={playbooks} />;
+  }
 
   if (view === "landing") {
     return (

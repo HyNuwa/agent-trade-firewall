@@ -1,4 +1,4 @@
-# Agent Trade Firewall
+# Mako — Solana checks for AI agents
 
 Agent Trade Firewall is a pre-signing policy gate for AI agents that propose Solana swaps. The agent proposes a trade; deterministic rules evaluate the quote, token, route, and transaction against an operator-approved policy, using CoinGecko market and onchain data as Evidence. The decision explains whether the candidate may proceed, must stop, or needs human review. Unknown is never treated as safe: missing Evidence escalates instead of passing.
 
@@ -20,11 +20,11 @@ npm run ui
 
 The server also exposes `/SKILL.md`, `/llms.txt`, `/.well-known/firewall-attestation.json`, and a read-only Streamable HTTP MCP endpoint at `/mcp` (also deployable to Vercel via [`vercel.json`](vercel.json) and [`api/[...path].ts`](api/[...path].ts)).
 
-### 1. Agent-First Landing Page & Interactive Pixel-Matrix Firewall
-![Agent Trade Firewall landing page with interactive pixel-matrix visualizer, 1-line SKILL.md setup, and 10 Playbooks](docs/screenshots/00-landing-hero.png)
+### 1. Mako overview
+Open [the local homepage](http://127.0.0.1:4173/) to explore the product. The animated shark is an illustration, not a live risk indicator. Open [Workbench](http://127.0.0.1:4173/#workbench) for the original five operator tools.
 
-### 2. Plain-English "What it means" & Real AI Agent MCP Preview
-![How Agent Trade Firewall evaluates a BONK look-alike spoof and returns a plain-English verdict with Ed25519 receipt](docs/screenshots/00b-landing-how-it-works.png)
+### 2. Playbook lab
+Open [Playbooks](http://127.0.0.1:4173/#playbooks) to search by question and inspect a recorded run. The library combines 10 native playbooks with 20 browser workflows. These workflows reuse the existing tools; they are not additional MCP registrations. Recorded evidence is not a current quote, and an example prompt is not an executed check. See [ADR-0006](docs/adr/0006-mako.md) for the execution boundary.
 
 ### 3. Live Solana Pool Scout (CoinGecko Pro Megafilter)
 ![Live Solana Pool Scout powered by CoinGecko Pro Megafilter with 1-click Firewall evaluation](docs/screenshots/03-pool-scout-live.png)

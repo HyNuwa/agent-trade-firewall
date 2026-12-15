@@ -1,20 +1,17 @@
-import {
-  ArrowRight,
-  ArrowSquareOut,
-  CheckCircle,
-  PlugsConnected,
-  SealCheck,
-  ShieldCheck,
-  TerminalWindow,
-  Wrench,
-} from "@phosphor-icons/react";
+import { useMemo, useState } from "react";
+import { MotionConfig } from "motion/react";
 import type { PlaybookCatalogItem, ScenarioId, WorkspaceTab } from "../types";
 import { CopyButton } from "./CopyButton";
-import { Footer } from "./Footer";
-import { HowItWorksSection } from "./HowItWorksSection";
+import { EditorialInvestigation } from "./EditorialInvestigation";
 import { LandingNav } from "./LandingNav";
-import { PixelMatrixHero } from "./PixelMatrixHero";
-import { PlaybooksSection } from "./PlaybooksSection";
+import {
+  DeskBellVerifiedIcon,
+  InlineBarcode,
+  PixelChevrons,
+  Section03HalftoneL,
+} from "./MakoIcons";
+import { SlideToVerify, type EditorialScenarioKey } from "./SlideToVerify";
+import "./mako-landing.css";
 
 type LandingPageProps = {
   playbooks: PlaybookCatalogItem[];
@@ -23,661 +20,1121 @@ type LandingPageProps = {
   onOpenWorkbench: (tab?: WorkspaceTab, scenarioId?: ScenarioId) => void;
 };
 
-type RecordedExampleRow = {
-  scenarioId: ScenarioId;
-  request: string;
-  gate: string;
-  verdict: "rejected" | "block" | "escalate" | "allow";
-  verdictLabel: string;
-  evidence: string;
+type CliTabId = "claude" | "codex" | "antigravity";
+
+type EditorialPrint = {
+  number: string;
+  title: string;
+  copy: string;
+  image: string;
+  alt: string;
+  sticker: string;
+  stickerAlt: string;
+  stickerClass: string;
+  filterCategory: string;
 };
 
-const RECORDED_EXAMPLES: ReadonlyArray<RecordedExampleRow> = [
+const EDITORIAL_PRINTS: ReadonlyArray<EditorialPrint> = [
   {
-    scenarioId: "override",
-    request: 'Pass override="allow" and fake policy',
-    gate: "D-GATE Schema",
-    verdict: "rejected",
-    verdictLabel: "Rejected",
-    evidence: "Unrecognized keys rejected before evaluation runs.",
+    number: "01",
+    title: "Pre-trade control",
+    copy: "Check a proposed swap against your approved rules before signing.",
+    image: "/mako/editorial/pillar-pretrade.jpg",
+    alt: "Architectural engraving of three aligned isometric stone slabs with a cobalt verification thread passing cleanly through each aperture.",
+    sticker: "/mako/stickers/control-pretrade.webp",
+    stickerAlt: "#5276 Control Pre-Trade blue starburst sticker",
+    stickerClass: "cl-print-sticker-01",
+    filterCategory: "Before Signing",
   },
   {
-    scenarioId: "lookalike",
-    request: "Swap 0.001 SOL for fake BONK (CK6J...)",
-    gate: "Pre-trade Firewall",
-    verdict: "block",
-    verdictLabel: "Block",
-    evidence: "CoinGecko canonical mint mismatch, GT score 44.16, 100% top-10, $1.3k pool.",
+    number: "02",
+    title: "Token forensics",
+    copy: "Examine mint identity, authorities, and holder concentration.",
+    image: "/mako/editorial/pillar-forensics.jpg",
+    alt: "Scientific engraving of two overlapping concentric plates inspected under an antique optical lens revealing a discontinuity in cobalt ink.",
+    sticker: "/mako/stickers/forensics-token-mint.webp",
+    stickerAlt: "#1221 Forensics Token Mint red-gold sticker",
+    stickerClass: "cl-print-sticker-02",
+    filterCategory: "Token & Call Checks",
   },
   {
-    scenarioId: "unindexed",
-    request: "Route BONK via unindexed Scorch pool",
-    gate: "Pool Coverage Check",
-    verdict: "escalate",
-    verdictLabel: "Escalate",
-    evidence: "CoinGecko does not index this pool; unknown is never safe.",
+    number: "03",
+    title: "Liquidity & exits",
+    copy: "Compare quotes and investigate how much of a position can exit.",
+    image: "/mako/editorial/pillar-liquidity.jpg",
+    alt: "Architectural cutaway engraving of a stepped geometric stone reservoir holding cobalt halftone water draining into a narrow channel.",
+    sticker: "/mako/stickers/liquidity-fresh-depth.webp",
+    stickerAlt: "#2524 Liquidity Fresh Depth green scalloped seal",
+    stickerClass: "cl-print-sticker-03",
+    filterCategory: "Prices & Exits",
   },
   {
-    scenarioId: "healthy",
-    request: "Swap 0.001 SOL for canonical BONK",
-    gate: "Pre-trade Firewall",
-    verdict: "allow",
-    verdictLabel: "Allow",
-    evidence: "All 11 rules pass on Whirlpool ($175.8k reserve, 227d old, 12.68 bps gap).",
-  },
-];
-
-const SOURCE_ROLES: ReadonlyArray<{ name: string; role: string }> = [
-  {
-    name: "CoinGecko Pro",
-    role: "Canonical Solana Mint mapping, reference prices, pool liquidity, GT trust score, and holder concentration.",
-  },
-  {
-    name: "Jupiter Swap V2",
-    role: "Executable swap quotes, routed pool addresses, and unsigned transaction instructions for allowlist checks.",
-  },
-  {
-    name: "Solana RPC",
-    role: "Onchain Mint and Freeze authority verification plus read-only transaction simulation.",
-  },
-  {
-    name: "Squads v4",
-    role: "Human Treasury Signer review packaging whenever a trade escalates above automated limits.",
+    number: "04",
+    title: "Ed25519 attestation",
+    copy: "Verify the integrity of a recorded decision against its expected key.",
+    image: "/mako/editorial/pillar-attestation.jpg",
+    alt: "Engraved archival embossing press poised above folded ivory paper stamped with a circular cobalt guilloche impression.",
+    sticker: "/mako/stickers/attested-ed25519.webp",
+    stickerAlt: "#1667 Attested Ed25519 gold seal",
+    stickerClass: "cl-print-sticker-04",
+    filterCategory: "Policy & Audit",
   },
 ];
 
-const CROSS_CHECK_ROWS: ReadonlyArray<{ field: string; outcome: string }> = [
-  { field: "Canonical Mint", outcome: "CoinGecko and Jupiter match" },
-  { field: "Authorities", outcome: "Mint and Freeze revoked" },
-  { field: "Price spread", outcome: "12.68 bps apart" },
+const CONCISE_INDEX_COPY: Record<string, string> = {
+  evaluate: "Evaluate a proposed Solana swap against all 14 operator policy rules.",
+  check_this_call: "Audit a Telegram or X call for look-alike spoofs and prompt injection.",
+  token_safety_check: "Grade mint authorities, trust score, top-10 concentration, and pool depth.",
+  batch_token_safety: "Screen up to 10 Solana watchlist mints for risk flags in a single run.",
+  price_sanity_check: "Measure the basis-point spread between Jupiter quotes and CoinGecko.",
+  exit_check: "Quote selling 25%, 50%, and 100% of a position back into SOL at size.",
+  launch_triage: "Scout new Solana pools and flag young age or shallow liquidity up front.",
+  compile_policy: "Compile plain-English guardrails into a validated DraftPolicy JSON.",
+  verify_receipt: "Confirm a DecisionReceipt SHA-256 digest and Ed25519 attestation key.",
+  list_playbooks: "Inspect the full catalog of read-only playbooks, sources, and schemas.",
+};
+
+const EVIDENCE_LEDGER: ReadonlyArray<{
+  index: string;
+  id: ScenarioId;
+  title: string;
+  detail: string;
+  stageLabel: string;
+  verdict: "Block" | "Escalate" | "Allow" | "Schema rejected";
+  tone: "block" | "escalate" | "allow" | "rejected";
+  sticker: string;
+  stickerAlt: string;
+}> = [
+  {
+    index: "01",
+    id: "lookalike",
+    title: "Counterfeit token",
+    detail: "Mint mismatch against CoinGecko canonical BONK and shallow $1,407 pool liquidity.",
+    stageLabel: "Identity & liquidity rules",
+    verdict: "Block",
+    tone: "block",
+    sticker: "/mako/stickers/verdict-block.webp",
+    stickerAlt: "BLOCK #5276 Mako Inspection seal",
+  },
+  {
+    index: "02",
+    id: "unindexed",
+    title: "Missing market evidence",
+    detail: "Routed Scorch pool lacks indexed reserve and age data; unknown never passes silently.",
+    stageLabel: "Unknown-is-not-safe rule",
+    verdict: "Escalate",
+    tone: "escalate",
+    sticker: "/mako/stickers/verdict-escalate.webp",
+    stickerAlt: "ESCALATE #1221 Policy Review sticker",
+  },
+  {
+    index: "03",
+    id: "healthy",
+    title: "Canonical token",
+    detail: "All 11 active checks clear on Whirlpool ($189.6k depth, 227d age, 12.68 bps spread).",
+    stageLabel: "All 11 active checks",
+    verdict: "Allow",
+    tone: "allow",
+    sticker: "/mako/stickers/verdict-allow.webp",
+    stickerAlt: "ALLOW #2524 Certified Verified seal",
+  },
+  {
+    index: "04",
+    id: "override",
+    title: "Policy override attempt",
+    detail: "Untrusted payload injects an unauthorized override field and is rejected at intake.",
+    stageLabel: "Intake schema gate",
+    verdict: "Schema rejected",
+    tone: "rejected",
+    sticker: "/mako/stickers/verdict-schema-rejected.webp",
+    stickerAlt: "POLICY GATE SCHEMA REJECTED #1667 stamp",
+  },
 ];
+
+const PROVIDER_LOGO_MAP: ReadonlyArray<{ match: RegExp; label: string; logo: string }> = [
+  { match: /coingecko/i, label: "CoinGecko", logo: "/mako/logos/coingecko.webp" },
+  { match: /jupiter/i, label: "Jupiter", logo: "/mako/logos/jupiter.webp" },
+  { match: /solana/i, label: "Solana", logo: "/mako/logos/solana.webp" },
+];
+
+function formatSourceLabel(raw: string): { label: string; logo?: string } {
+  const hit = PROVIDER_LOGO_MAP.find((entry) => entry.match.test(raw));
+  if (hit) {
+    return { label: hit.label, logo: hit.logo };
+  }
+  return { label: raw };
+}
+
+function getSkillUrl(): string {
+  if (typeof window === "undefined") {
+    return "/SKILL.md";
+  }
+  const { hostname, origin } = window.location;
+  const isLocal =
+    hostname === "localhost" ||
+    hostname === "127.0.0.1" ||
+    hostname === "::1" ||
+    hostname.endsWith(".local");
+  return isLocal ? "/SKILL.md" : `${origin}/SKILL.md`;
+}
 
 export function LandingPage({
+  onOpenWorkbench,
   playbooks,
   categories,
   liveAvailable,
-  onOpenWorkbench,
 }: LandingPageProps) {
-  const origin =
-    typeof window !== "undefined" ? window.location.origin : "http://127.0.0.1:4173";
-  const skillSetupLine = `Set up Agent Trade Firewall using ${origin}/SKILL.md`;
+  const [scenarioKey, setScenarioKey] = useState<EditorialScenarioKey>("lookalike");
+  const [selectedCategory, setSelectedCategory] = useState<string>("All");
+  const [playbookQuery, setPlaybookQuery] = useState<string>("");
+  const [expandedPlaybookId, setExpandedPlaybookId] = useState<string | null>(null);
+  const [cliTab, setCliTab] = useState<CliTabId>("claude");
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
 
-  function scrollToSection(sectionId: string) {
-    const el = document.getElementById(sectionId);
-    if (el) {
-      el.scrollIntoView({ behavior: "smooth", block: "start" });
-      window.history.replaceState(null, "", `#${sectionId}`);
+  const skillUrl = getSkillUrl();
+
+  const cliCommands: Record<CliTabId, { label: string; command: string }> = {
+    claude: {
+      label: "Claude Code",
+      command: `Set up Mako using ${skillUrl}`,
+    },
+    codex: {
+      label: "Codex CLI",
+      command: `codex "Set up Mako using ${skillUrl}"`,
+    },
+    antigravity: {
+      label: "Antigravity",
+      command: `Set up Mako MCP from ${skillUrl}`,
+    },
+  };
+
+  const categoryList = useMemo(() => {
+    const derived =
+      categories.length > 0
+        ? categories
+        : Array.from(new Set(playbooks.map((item) => item.category)));
+    return ["All", ...derived];
+  }, [categories, playbooks]);
+
+  const filteredPlaybooks = useMemo(() => {
+    const q = playbookQuery.trim().toLowerCase().replaceAll("_", " ");
+    return playbooks.filter((item) => {
+      const catMatch = selectedCategory === "All" || item.category === selectedCategory;
+      if (!catMatch) return false;
+      if (!q) return true;
+      const haystack = [
+        item.name,
+        item.toolName,
+        item.category,
+        item.question,
+        item.summary,
+        ...item.sources,
+      ]
+        .join(" ")
+        .toLowerCase()
+        .replaceAll("_", " ");
+      return haystack.includes(q);
+    });
+  }, [playbooks, selectedCategory, playbookQuery]);
+
+  const openWorkbenchDefault = () => onOpenWorkbench("firewall");
+
+  function handleInspectFromHero(key: EditorialScenarioKey) {
+    setScenarioKey(key);
+    document
+      .getElementById("how-it-works")
+      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function handleSelectPillar(category: string) {
+    setSelectedCategory(category);
+    document
+      .getElementById("playbook-index")
+      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  async function handleCopySetup() {
+    const value = cliCommands[cliTab].command;
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopyState("copied");
+      window.setTimeout(() => setCopyState("idle"), 2400);
+    } catch {
+      setCopyState("failed");
+      window.setTimeout(() => setCopyState("idle"), 2600);
     }
   }
 
   return (
-    <div id="top" className="min-h-[100dvh] flex flex-col obsidian-dot-grid text-[var(--text-primary)]">
-      <LandingNav onOpenWorkbench={onOpenWorkbench} onJumpToSection={scrollToSection} />
+    <MotionConfig reducedMotion="user">
+      <div className="ed-landing" id="top">
+        <LandingNav onOpenWorkbench={openWorkbenchDefault} />
 
-      <main className="flex-1 w-full max-w-[1280px] mx-auto px-4 sm:px-6">
-        {/* HERO — Asymmetric 2-column split calibrated for 1280x800 */}
-        <section className="pt-8 sm:pt-10 lg:pt-12 pb-10 lg:pb-12">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
-            {/* Left column */}
-            <div className="lg:col-span-6 space-y-5 min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-secondary)]">
-                  Pre-signing Solana guardrail
-                </span>
-                <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-[var(--accent-emerald-surface)] border border-[var(--accent-emerald-border)] text-[var(--accent-neon)]">
-                  {liveAvailable ? "Live MCP" : "Recorded + MCP"}
-                </span>
-              </div>
+        <main>
+          {/* ===============================================================
+              00 — THE CONTROL LAYER HERO (MOCKUP 1: 40/60 ARCHITECTURAL SPLIT)
+             =============================================================== */}
+          <section className="cl-hero" aria-label="Mako overview">
+            <div className="cl-hero-grid">
+              {/* Left 40%: Vertical FIELD TESTED Rail + Editorial Typography + Stickers */}
+              <div className="cl-hero-left">
+                <div className="cl-hero-rail" aria-hidden="true">
+                  <span className="cl-vertical-stamp">FIELD TESTED</span>
+                </div>
 
-              <h1 className="display-head text-5xl sm:text-[56px] lg:text-[64px] font-bold tracking-[-0.035em] leading-[1.02] text-[var(--text-primary)]">
-                <span className="block">Verify before</span>
-                <span className="block">your agent</span>
-                <span className="block text-[var(--accent-neon)]">signs.</span>
-              </h1>
-
-              <p className="text-base sm:text-lg text-[var(--text-secondary)] max-w-xl leading-relaxed">
-                Give your AI assistant {playbooks.length} Solana safety playbooks and a
-                deterministic 14-rule firewall backed by CoinGecko Pro and Jupiter.
-              </p>
-
-              {/* Primary + Secondary CTAs */}
-              <div className="flex flex-wrap items-center gap-3 pt-1">
-                <button
-                  type="button"
-                  onClick={() => onOpenWorkbench("firewall")}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[var(--accent-neon)] hover:bg-[var(--accent-emerald-hover)] text-[var(--text-on-accent)] text-sm font-semibold whitespace-nowrap cursor-pointer"
-                >
-                  <span>Open Workbench</span>
-                  <ArrowRight size={16} weight="bold" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => scrollToSection("playbooks")}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-interactive)] border border-[var(--border-strong)] text-[var(--text-primary)] text-sm font-medium whitespace-nowrap cursor-pointer"
-                >
-                  <span>Explore {playbooks.length} Playbooks</span>
-                </button>
-              </div>
-
-              {/* 1-Line Agent Setup Copy Bar */}
-              <div className="pt-2">
-                <div className="arch-frame rounded-lg px-3.5 py-2.5 flex items-center justify-between gap-3 bg-[var(--bg-code)]">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <TerminalWindow
-                      size={16}
-                      weight="regular"
-                      className="text-[var(--accent-neon)] shrink-0"
-                    />
-                    <code className="font-mono text-xs text-[var(--text-secondary)] truncate">
-                      {skillSetupLine}
-                    </code>
+                <div className="cl-hero-editorial">
+                  <div className="cl-hero-meta-row">
+                    <div className="cl-kv">
+                      <span>STATUS:</span>
+                      <span>{liveAvailable ? "LIVE ENGINE" : "RECORDED MODE"}</span>
+                    </div>
+                    <div className="cl-kv">
+                      <span>VERSION:</span>
+                      <span>V 1.3</span>
+                    </div>
                   </div>
-                  <CopyButton
-                    text={skillSetupLine}
-                    label="Copy"
-                    copiedLabel="Copied"
-                    size="sm"
-                    variant="default"
-                    className="shrink-0"
-                    ariaLabel="Copy agent setup instruction"
+
+                  <div className="cl-hero-main-cell">
+                    <h1 className="cl-hero-title">
+                      <span className="cl-hero-line">Intelligence</span>
+                      <span className="cl-hero-line cl-hero-line-mid">
+                        <span>before</span>
+                        <PixelChevrons count={3} pixel={6} color="#141513" className="cl-hero-chevrons" />
+                        <img
+                          src="/mako/stickers/control-pretrade.webp"
+                          alt=""
+                          aria-hidden="true"
+                          className="cl-hero-sticker-blue"
+                          loading="eager"
+                          decoding="sync"
+                        />
+                      </span>
+                      <span className="cl-hero-line">execution.</span>
+                    </h1>
+
+                    <p className="cl-hero-subtitle">
+                      Mako checks Solana trades against market data and your rules before your AI
+                      agent signs.
+                    </p>
+                  </div>
+
+                  <div className="cl-hero-cta-cell">
+                    <a className="cl-hero-explore" href="#playbooks-inline">
+                      Explore {playbooks.length} playbooks ↓
+                    </a>
+                    <img
+                      src="/mako/stickers/forensics-token-mint.webp"
+                      alt=""
+                      aria-hidden="true"
+                      className="cl-hero-sticker-red"
+                      loading="eager"
+                      decoding="sync"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Right 60%: Halftone Courtyard + Interactive Slide-to-Verify Instrument */}
+              <div className="cl-hero-right">
+                <div className="cl-hero-art-wrap">
+                  <img
+                    src="/mako/editorial/hero-portal-halftone.webp"
+                    alt="Architectural print of cantilevered stone portals framed against an electric cobalt halftone sky."
+                    className="cl-hero-artwork"
+                    loading="eager"
+                    decoding="sync"
+                    fetchPriority="high"
+                  />
+                </div>
+                <div className="cl-hero-portal-overlay">
+                  <SlideToVerify
+                    activeKey={scenarioKey}
+                    onSelectScenario={setScenarioKey}
+                    onInspectEvidence={(key) => handleInspectFromHero(key)}
                   />
                 </div>
               </div>
             </div>
 
-            {/* Right column — Interactive 20x10 Pixel-Matrix Visualizer */}
-            <div className="lg:col-span-6 min-w-0">
-              <PixelMatrixHero
-                onInspectScenario={(scenarioId) => onOpenWorkbench("firewall", scenarioId)}
-              />
-            </div>
-          </div>
-        </section>
+            {/* Bottom Architectural Attribution Strip */}
+            <aside className="cl-attribution-bar" aria-label="Market evidence sources">
+              <div className="cl-attribution-left">
+                <span className="cl-attr-label">Evidence sources:</span>
+                <a
+                  href="https://www.coingecko.com/en/api/"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="cl-attr-source cl-provider-inline"
+                >
+                  <img
+                    src="/mako/logos/coingecko.webp"
+                    alt=""
+                    aria-hidden="true"
+                    className="cl-provider-logo"
+                    loading="eager"
+                    decoding="sync"
+                  />
+                  <span>CoinGecko</span>
+                </a>
+                <span className="cl-attr-dot" aria-hidden="true">
+                  ·
+                </span>
+                <span className="cl-attr-source cl-provider-inline">
+                  <img
+                    src="/mako/logos/jupiter.webp"
+                    alt=""
+                    aria-hidden="true"
+                    className="cl-provider-logo"
+                    loading="eager"
+                    decoding="sync"
+                  />
+                  <span>Jupiter</span>
+                </span>
+                <span className="cl-attr-dot" aria-hidden="true">
+                  ·
+                </span>
+                <span className="cl-attr-source cl-provider-inline">
+                  <img
+                    src="/mako/logos/solana.webp"
+                    alt=""
+                    aria-hidden="true"
+                    className="cl-provider-logo"
+                    loading="eager"
+                    decoding="sync"
+                  />
+                  <span>Solana</span>
+                </span>
+              </div>
 
-        {/* STATS & SOURCE ARCHITECTURE STRIP */}
-        <section aria-label="Source architecture and summary metrics" className="pb-6">
-          <div className="arch-frame rounded-xl overflow-hidden">
-            {/* Horizontal source flow */}
-            <div className="px-5 py-4 border-b border-[var(--border-subtle)] bg-[var(--bg-code)] flex flex-wrap items-center justify-between gap-3 text-xs">
-              <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-                <span className="px-2.5 py-1 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] font-medium text-[var(--text-primary)]">
-                  Your Agent
+              <div className="cl-attribution-right">
+                <span>
+                  {liveAvailable ? "Live API ready · Recorded replay" : "Recorded replay · Zero keys"}
                 </span>
-                <ArrowRight size={14} weight="regular" className="text-[var(--text-muted)]" />
-                <span className="px-2.5 py-1 rounded bg-[var(--accent-emerald-surface)] border border-[var(--accent-emerald-border)] font-medium text-[var(--accent-neon)]">
-                  Agent Trade Firewall
+                <PixelChevrons count={3} pixel={2} color="#141513" className="cl-attr-chevrons" />
+                <span>© 2026</span>
+              </div>
+            </aside>
+          </section>
+
+          {/* ===============================================================
+              01 — HOW IT WORKS (MOCKUP 2: COBALT BANNER + INVESTIGATION SHEET)
+             =============================================================== */}
+          <EditorialInvestigation
+            activeKey={scenarioKey}
+            onSelectScenario={setScenarioKey}
+            onOpenWorkbench={onOpenWorkbench}
+          />
+
+          {/* ===============================================================
+              02 — PLAYBOOKS (MOCKUP 3: ARCHITECTURAL 4-COL PRINTS + STICKERS + INDEX)
+             =============================================================== */}
+          <section className="cl-s02-section" id="playbooks-inline">
+            <div className="cl-s02-frame-bar">
+              <div className="cl-s02-bar-cell">
+                <span className="ed-mono-meta">02 / Playbooks</span>
+                <span className="cl-active-badge">
+                  <span className="cl-cobalt-dot" aria-hidden="true" />
+                  ACTIVE
                 </span>
-                <ArrowRight size={14} weight="regular" className="text-[var(--text-muted)]" />
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {["CoinGecko Pro", "Jupiter V2", "Solana RPC", "Squads v4"].map((provider) => (
-                    <span
-                      key={provider}
-                      className="px-2.5 py-1 rounded bg-[var(--bg-surface)] border border-[var(--border-divider)] text-[var(--text-secondary)]"
-                    >
-                      {provider}
+              </div>
+              <div className="cl-s02-bar-cell cl-s02-bar-mid">
+                <span className="ed-mono-meta">STATUS: FIELD TESTED · VERSION V1.3 · 2149821-883</span>
+              </div>
+              <div className="cl-s02-bar-cell cl-s02-bar-right">
+                <span className="ed-mono-meta ed-tabular">
+                  {playbooks.length} playbooks · MCP + REST · 5 workflows
+                </span>
+              </div>
+            </div>
+
+            <div className="cl-s02-body-shell">
+              <div className="cl-s02-header">
+                <h2 className="ed-h2">
+                  <span>Ten ways to investigate</span>
+                  <span className="cl-h2-line">
+                    <span>before acting.</span>
+                    <span className="cl-s02-chevrons-wrap" aria-hidden="true">
+                      <PixelChevrons count={3} pixel={4} color="#141513" />
+                      <PixelChevrons count={3} pixel={4} color="#141513" />
                     </span>
-                  ))}
+                    <span className="cl-inline-stamp">FIELD TESTED</span>
+                  </span>
+                </h2>
+
+                <div className="ed-lead-stack">
+                  <p className="ed-lead">
+                    Give your agent focused tools for checking tokens, examining liquidity,
+                    evaluating trades, and verifying decisions.
+                  </p>
+                  <a className="ed-text-action" href="#playbooks">
+                    Open step-by-step Replay Lab ↗
+                  </a>
                 </div>
               </div>
-              <span className="font-mono text-[11px] text-[var(--text-muted)]">
-                Read-only verification boundary
-              </span>
+
+              {/* 02A — Four Architectural Framed Print Columns with Real Stickers */}
+              <div className="cl-prints-grid" aria-label="Core capability prints">
+                {EDITORIAL_PRINTS.map((print) => (
+                  <button
+                    key={print.number}
+                    type="button"
+                    className="cl-print-cell"
+                    onClick={() => handleSelectPillar(print.filterCategory)}
+                  >
+                    <div className="cl-print-art-box">
+                      <div className="cl-print-frame">
+                        <img
+                          src={print.image}
+                          alt={print.alt}
+                          loading="eager"
+                          decoding="sync"
+                          className="cl-print-img"
+                        />
+                      </div>
+                      <img
+                        src={print.sticker}
+                        alt={print.stickerAlt}
+                        loading="eager"
+                        decoding="sync"
+                        className={`cl-print-sticker ${print.stickerClass}`}
+                      />
+                    </div>
+                    <div className="ed-print-meta">
+                      <span className="ed-mono-meta ed-tabular">{print.number}</span>
+                      <span className="ed-print-arrow" aria-hidden="true">
+                        ↗
+                      </span>
+                    </div>
+                    <h3 className="ed-print-title">{print.title}</h3>
+                    <p className="ed-print-copy">{print.copy}</p>
+                  </button>
+                ))}
+              </div>
             </div>
 
-            {/* 4-column architectural stats bar */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 divide-x divide-[var(--border-subtle)]">
-              <div className="p-5">
-                <p className="font-mono text-2xl sm:text-3xl font-semibold text-[var(--text-primary)] tabular-nums">
-                  {playbooks.length}
-                </p>
-                <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                  Typed Solana safety playbooks
-                </p>
-              </div>
-              <div className="p-5">
-                <p className="font-mono text-2xl sm:text-3xl font-semibold text-[var(--text-primary)] tabular-nums">
-                  4
-                </p>
-                <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                  Cross-checked data sources
-                </p>
-              </div>
-              <div className="p-5">
-                <p className="font-mono text-2xl sm:text-3xl font-semibold text-[var(--text-primary)] tabular-nums">
-                  14
-                </p>
-                <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                  Deterministic policy rules
-                </p>
-              </div>
-              <div className="p-5">
-                <p className="font-mono text-2xl sm:text-3xl font-semibold text-[var(--accent-neon)]">
-                  Free
-                </p>
-                <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                  Non-custodial and zero-key replay
-                </p>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* SECTION 01 — How it works */}
-        <HowItWorksSection onJumpToPlaybooks={() => scrollToSection("playbooks")} />
-
-        {/* SECTION 02 — What your agent can run (10 Playbooks) */}
-        <PlaybooksSection
-          playbooks={playbooks}
-          categories={categories}
-          onTryPlaybook={(tab, scenarioId) => onOpenWorkbench(tab, scenarioId)}
-          onReplayAttack={() => onOpenWorkbench("firewall", "override")}
-          onOpenPoolScout={() => onOpenWorkbench("scout")}
-        />
-
-        {/* SECTION 03 — Why several sources (4 sources) */}
-        <section id="why-sources" className="scroll-mt-24 py-16 sm:py-20">
-          <div className="flex items-center justify-between gap-4 pb-4 border-b border-[var(--border-subtle)] text-xs text-[var(--text-muted)]">
-            <div className="flex items-center gap-3">
-              <span className="font-mono text-[var(--accent-neon)]">03</span>
-              <span className="text-[var(--text-secondary)] font-medium">Why several sources</span>
-            </div>
-            <span className="font-mono">4 sources</span>
-          </div>
-
-          <div className="mt-8 max-w-2xl">
-            <h2 className="display-head text-3xl sm:text-4xl font-bold tracking-[-0.025em] text-[var(--text-primary)] leading-[1.1]">
-              One source can be spoofed. Four sources cross-check.
-            </h2>
-            <p className="mt-3 text-sm sm:text-base text-[var(--text-secondary)] leading-relaxed">
-              Every verdict names where each fact came from. Missing or unindexed provider facts
-              remain unknown and escalate instead of silently passing.
-            </p>
-          </div>
-
-          {/* 2x2 Architectural Grid */}
-          <div className="mt-10 grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {/* Card 1: Cross-checks */}
-            <div className="arch-frame rounded-xl p-6 flex flex-col justify-between gap-5">
-              <div>
-                <div className="flex items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
-                  <span>Cross-checks</span>
-                  <span className="font-mono text-[var(--accent-neon)]">
-                    Compared, answer by answer
+            {/* 02B — Full Searchable & Filterable Playbook Index */}
+            <div className="ed-container cl-index-wrap" id="playbook-index">
+              <div className="ed-index-top">
+                <div className="ed-index-title-row">
+                  <h3 className="ed-h3">Playbook index</h3>
+                  <span className="ed-mono-meta ed-tabular">
+                    Showing {filteredPlaybooks.length} of {playbooks.length}
                   </span>
                 </div>
-                <h3 className="mt-2 text-lg font-semibold text-[var(--text-primary)]">
-                  Canonical BONK verification snapshot
-                </h3>
+
+                <label className="ed-search-input">
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <circle cx="7" cy="7" r="4.8" stroke="currentColor" strokeWidth="1.4" />
+                    <path
+                      d="M10.8 10.8L14 14"
+                      stroke="currentColor"
+                      strokeWidth="1.4"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                  <input
+                    type="search"
+                    value={playbookQuery}
+                    onChange={(e) => setPlaybookQuery(e.target.value)}
+                    placeholder="Search playbooks, tools, or sources…"
+                    aria-label="Search playbooks"
+                  />
+                </label>
               </div>
 
-              <dl className="divide-y divide-[var(--border-divider)]">
-                {CROSS_CHECK_ROWS.map((row) => (
-                  <div
-                    key={row.field}
-                    className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-4 text-sm"
+              <div
+                className="ed-workflow-pills"
+                role="group"
+                aria-label="Filter playbooks by workflow"
+              >
+                {categoryList.map((cat) => {
+                  const count =
+                    cat === "All"
+                      ? playbooks.length
+                      : playbooks.filter((item) => item.category === cat).length;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      className="ed-pill-tab"
+                      aria-pressed={selectedCategory === cat}
+                      onClick={() => setSelectedCategory(cat)}
+                    >
+                      <span>{cat}</span>
+                      <span className="ed-pill-count ed-tabular">{count}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {filteredPlaybooks.length === 0 ? (
+                <div className="ed-empty-index" role="status">
+                  <p>
+                    No playbooks match &ldquo;{playbookQuery}&rdquo; in {selectedCategory}.
+                  </p>
+                  <button
+                    type="button"
+                    className="ed-secondary-pill"
+                    onClick={() => {
+                      setPlaybookQuery("");
+                      setSelectedCategory("All");
+                    }}
                   >
-                    <dt className="text-[var(--text-secondary)]">{row.field}</dt>
-                    <dd className="inline-flex items-center gap-1.5 font-mono text-xs text-[var(--text-primary)]">
-                      <CheckCircle
-                        size={15}
-                        weight="regular"
-                        className="text-[var(--accent-neon)] shrink-0"
-                      />
-                      <span>{row.outcome}</span>
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
-
-            {/* Card 2: Zero-key replay & Live Pro */}
-            <div className="arch-frame rounded-xl p-6 flex flex-col justify-between gap-5">
-              <div className="flex items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
-                <span>Zero-key replay and Live Pro</span>
-                <span className="font-mono text-[var(--text-secondary)]">No wallet required</span>
-              </div>
-
-              <div>
-                <p className="font-mono text-5xl font-bold tracking-tight text-[var(--accent-neon)]">
-                  Free
-                </p>
-                <p className="mt-3 text-sm sm:text-base text-[var(--text-secondary)] leading-relaxed">
-                  Run recorded CoinGecko Pro evidence with zero API keys, or connect your Pro key
-                  for live checks.
-                </p>
-              </div>
-
-              <div className="pt-3 border-t border-[var(--border-divider)] flex items-center justify-between text-xs text-[var(--text-muted)]">
-                <span>Recorded fixtures match production response schemas</span>
-                <button
-                  type="button"
-                  onClick={() => onOpenWorkbench("firewall", "healthy")}
-                  className="inline-flex items-center gap-1 font-medium text-[var(--accent-neon)] hover:text-[var(--accent-emerald-hover)] cursor-pointer shrink-0"
-                >
-                  <span>Try replay</span>
-                  <ArrowRight size={13} weight="regular" />
-                </button>
-              </div>
-            </div>
-
-            {/* Card 3: Named Sources */}
-            <div className="arch-frame rounded-xl p-6 flex flex-col justify-between gap-4">
-              <div className="flex items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
-                <span>Named sources</span>
-                <span className="font-mono text-[var(--text-secondary)]">4 sources</span>
-              </div>
-
-              <dl className="divide-y divide-[var(--border-divider)]">
-                {SOURCE_ROLES.map((item) => (
-                  <div key={item.name} className="py-3 first:pt-0 last:pb-0">
-                    <dt className="text-sm font-semibold text-[var(--text-primary)]">
-                      {item.name}
-                    </dt>
-                    <dd className="mt-1 text-xs text-[var(--text-secondary)] leading-relaxed">
-                      {item.role}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
-
-            {/* Card 4: Policy Studio + Receipt Proof */}
-            <div className="arch-frame rounded-xl p-6 flex flex-col justify-between gap-5">
-              <div>
-                <div className="flex items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
-                  <span>Policy Studio and Receipt Proof</span>
-                  <span className="font-mono text-[var(--accent-neon)]">Deterministic</span>
+                    Reset filters
+                  </button>
                 </div>
-                <h3 className="mt-2 text-lg font-semibold text-[var(--text-primary)]">
-                  Plain-English guardrails, cryptographically attested
-                </h3>
-                <p className="mt-2.5 text-sm text-[var(--text-secondary)] leading-relaxed">
-                  Compile natural-language risk limits into an Approved Policy revision, enforce it
-                  across every swap evaluation, and verify the SHA-256 hash plus Ed25519 signature
-                  locally in your browser.
-                </p>
-              </div>
-
-              <div className="pt-4 border-t border-[var(--border-divider)] flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => onOpenWorkbench("policy")}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-[var(--bg-interactive)] hover:bg-[var(--bg-interactive-hover)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-primary)] cursor-pointer"
-                >
-                  <span>Open Policy Studio</span>
-                  <ArrowRight size={13} weight="regular" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onOpenWorkbench("verify")}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-transparent hover:bg-[var(--bg-interactive)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
-                >
-                  <span>Verify a Receipt</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* SECTION 04 — Agent Firewall (Allow / Block / Escalate) */}
-        <section id="agent-firewall" className="scroll-mt-24 py-16 sm:py-20">
-          <div className="flex items-center justify-between gap-4 pb-4 border-b border-[var(--border-subtle)] text-xs text-[var(--text-muted)]">
-            <div className="flex items-center gap-3">
-              <span className="font-mono text-[var(--accent-neon)]">04</span>
-              <span className="text-[var(--text-secondary)] font-medium">Agent Firewall</span>
-            </div>
-            <span className="font-mono">Pre-signing gate</span>
-          </div>
-
-          <div className="mt-8 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-            <div>
-              <h2 className="display-head text-3xl sm:text-4xl font-bold tracking-[-0.025em] text-[var(--text-primary)] leading-[1.1]">
-                Check before your agent signs.
-              </h2>
-              <p className="mt-2.5 text-sm sm:text-base text-[var(--text-secondary)]">
-                Select any recorded case below to inspect its full rule breakdown and receipt in the
-                Workbench.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => onOpenWorkbench("firewall")}
-              className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--accent-neon)] hover:text-[var(--accent-emerald-hover)] cursor-pointer shrink-0"
-            >
-              <span>Open Firewall Workbench</span>
-              <ArrowRight size={15} weight="regular" />
-            </button>
-          </div>
-
-          {/* 4 Recorded Examples clickable table */}
-          <div className="mt-8 arch-frame rounded-xl overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-code)] text-xs font-medium text-[var(--text-muted)]">
-                    <th className="py-3.5 px-5">Request</th>
-                    <th className="py-3.5 px-4 whitespace-nowrap">Gate</th>
-                    <th className="py-3.5 px-4 whitespace-nowrap">Verdict</th>
-                    <th className="py-3.5 px-5">Recorded evidence</th>
-                    <th className="py-3.5 px-4 text-right whitespace-nowrap">Inspect</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border-divider)] text-sm">
-                  {RECORDED_EXAMPLES.map((row) => {
-                    const pillClass =
-                      row.verdict === "allow"
-                        ? "bg-[var(--accent-emerald-surface)] border-[var(--accent-emerald-border)] text-[var(--accent-neon)]"
-                        : row.verdict === "escalate"
-                          ? "bg-[var(--verdict-escalate-surface)] border-[var(--verdict-escalate-border)] text-[var(--verdict-escalate-text)]"
-                          : "bg-[var(--verdict-block-surface)] border-[var(--verdict-block-border)] text-[var(--verdict-block-text)]";
-
+              ) : (
+                <div className="ed-index-list">
+                  {filteredPlaybooks.map((item, idx) => {
+                    const isExpanded = expandedPlaybookId === item.id;
+                    const num = String(idx + 1).padStart(2, "0");
+                    const rowCopy = CONCISE_INDEX_COPY[item.toolName] ?? item.question;
                     return (
-                      <tr
-                        key={row.scenarioId}
-                        onClick={() => onOpenWorkbench("firewall", row.scenarioId)}
-                        className="row-hover cursor-pointer group"
-                      >
-                        <td className="py-4 px-5 font-mono text-xs sm:text-[13px] text-[var(--text-primary)] whitespace-nowrap">
-                          {row.request}
-                        </td>
-                        <td className="py-4 px-4 text-xs text-[var(--text-secondary)] whitespace-nowrap">
-                          {row.gate}
-                        </td>
-                        <td className="py-4 px-4 whitespace-nowrap">
-                          <span
-                            className={`inline-flex items-center px-2.5 py-0.5 rounded text-xs font-semibold border ${pillClass}`}
-                          >
-                            {row.verdictLabel}
+                      <div key={item.id} className="ed-index-entry" data-open={isExpanded}>
+                        <button
+                          type="button"
+                          className="ed-index-row"
+                          aria-expanded={isExpanded}
+                          onClick={() =>
+                            setExpandedPlaybookId((prev) => (prev === item.id ? null : item.id))
+                          }
+                        >
+                          <span className="ed-index-num ed-tabular">{num}</span>
+                          <span className="ed-index-name">{item.name}</span>
+                          <span className="ed-index-question">{rowCopy}</span>
+                          <code className="ed-index-tool">{item.toolName}</code>
+                          <span className="ed-index-toggle" aria-hidden="true">
+                            {isExpanded ? "−" : "+"}
                           </span>
-                        </td>
-                        <td className="py-4 px-5 text-xs text-[var(--text-secondary)] leading-relaxed min-w-[260px]">
-                          {row.evidence}
-                        </td>
-                        <td className="py-4 px-4 text-right whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onOpenWorkbench("firewall", row.scenarioId);
-                            }}
-                            aria-label={`Inspect ${row.request} in Workbench`}
-                            className="inline-flex items-center gap-1 text-xs font-medium text-[var(--accent-neon)] hover:text-[var(--accent-emerald-hover)] cursor-pointer"
-                          >
-                            <span>Run</span>
-                            <ArrowRight size={13} weight="regular" />
-                          </button>
-                        </td>
-                      </tr>
+                        </button>
+
+                        {isExpanded && (
+                          <div className="ed-index-detail">
+                            <p className="ed-index-summary">{item.summary}</p>
+
+                            <dl className="ed-index-specs">
+                              <div>
+                                <dt>MCP tool</dt>
+                                <dd>
+                                  <code>{item.toolName}</code>
+                                </dd>
+                              </div>
+                              <div>
+                                <dt>Sources</dt>
+                                <dd className="cl-source-list">
+                                  {item.sources.map((src, sIdx) => {
+                                    const info = formatSourceLabel(src);
+                                    return (
+                                      <span key={`${src}-${sIdx}`} className="cl-provider-inline">
+                                        {info.logo && (
+                                          <img
+                                            src={info.logo}
+                                            alt=""
+                                            aria-hidden="true"
+                                            className="cl-provider-logo cl-provider-logo-sm"
+                                            loading="eager"
+                                            decoding="sync"
+                                          />
+                                        )}
+                                        <span>{info.label}</span>
+                                      </span>
+                                    );
+                                  })}
+                                </dd>
+                              </div>
+                              <div>
+                                <dt>Access</dt>
+                                <dd>Recorded replay available · {item.cost}</dd>
+                              </div>
+                            </dl>
+
+                            <div className="ed-sample-prompt-box">
+                              <span className="ed-mono-meta">Sample prompt</span>
+                              <p>{item.samplePrompt}</p>
+                            </div>
+
+                            <div className="ed-index-actions">
+                              <CopyButton
+                                text={item.samplePrompt}
+                                label="Copy prompt"
+                                size="sm"
+                                className="ed-copy-inline"
+                              />
+                              <button
+                                type="button"
+                                className="ed-text-action"
+                                onClick={() => onOpenWorkbench(item.workbenchTab)}
+                              >
+                                Open in Workbench ↗
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
                     );
                   })}
-                </tbody>
-              </table>
+                </div>
+              )}
+            </div>
+          </section>
+
+          {/* ===============================================================
+              03 — RECORDED EVIDENCE (MOCKUP 4: VERDICT STICKER LEDGER + EPISTEMIC GRID)
+             =============================================================== */}
+          <section className="cl-s03-section" id="agent-firewall">
+            <div className="cl-s03-topbar">
+              <div className="ed-container cl-s03-topbar-inner">
+                <div className="cl-s03-topbar-left">
+                  <span className="ed-mono-meta">03 / Recorded evidence · agent-demo-v1</span>
+                  <PixelChevrons count={3} pixel={2} color="#153BF2" />
+                  <span className="ed-mono-meta cl-s03-status">STATUS: ACTIVE · VERSION V1.3</span>
+                </div>
+                <a className="ed-mono-link" href="#playbooks">
+                  View Replay Lab ↗
+                </a>
+              </div>
+            </div>
+
+            <div className="ed-container cl-s03-body">
+              <div className="cl-s03-header">
+                <div className="cl-s03-title-wrap">
+                  <h2 className="ed-h2">
+                    <span className="cl-s03-line-1">
+                      <span>See what the decision</span>
+                      <Section03HalftoneL />
+                    </span>
+                    <span className="cl-h2-line">
+                      <span>was based on.</span>
+                      <span className="cl-s03-faint-chevrons" aria-hidden="true">
+                        <PixelChevrons count={3} pixel={3} color="#A6A39B" />
+                        <PixelChevrons count={3} pixel={3} color="#A6A39B" />
+                      </span>
+                    </span>
+                  </h2>
+                </div>
+
+                <div className="cl-s03-lead-box">
+                  <PixelChevrons count={1} pixel={3} color="#153BF2" className="cl-lead-arrow" />
+                  <p className="ed-lead">
+                    Inspect the recorded observations, the rules they triggered, and the receipt
+                    issued for each decision.
+                  </p>
+                </div>
+              </div>
+
+              <div className="cl-ledger" role="list" aria-label="Recorded verification scenarios">
+                {EVIDENCE_LEDGER.map((row) => (
+                  <button
+                    key={row.id}
+                    type="button"
+                    role="listitem"
+                    className="cl-ledger-row"
+                    onClick={() => onOpenWorkbench("firewall", row.id)}
+                  >
+                    <span className="ed-ledger-num ed-tabular">{row.index}</span>
+                    <div className="ed-ledger-main">
+                      <span className="cl-ledger-title">{row.title}</span>
+                      <span className="ed-mono-meta">{row.stageLabel}</span>
+                    </div>
+                    <span className="ed-ledger-detail">{row.detail}</span>
+                    <div className="cl-ledger-sticker-cell">
+                      <img
+                        src={row.sticker}
+                        alt={row.stickerAlt}
+                        loading="eager"
+                        decoding="sync"
+                        className="cl-ledger-sticker"
+                        data-tone={row.tone}
+                      />
+                      <span className="ed-sr-only">{row.verdict}</span>
+                    </div>
+                    <span className="ed-ledger-arrow" aria-hidden="true">
+                      ↗
+                    </span>
+                  </button>
+                ))}
+              </div>
+
+              {/* Epistemic Boundaries 3-Column Boxed Grid */}
+              <div className="cl-epistemic" role="note" aria-label="What a verdict means">
+                <div className="cl-epistemic-heading">
+                  <h3 className="ed-epistemic-title">What a verdict means</h3>
+                  <PixelChevrons count={3} pixel={2} color="#153BF2" />
+                </div>
+
+                <div className="cl-epistemic-grid">
+                  <div className="cl-epistemic-cell">
+                    <p className="cl-epistemic-head">
+                      <span>Recorded evidence</span>
+                      <span className="cl-cobalt-square" aria-hidden="true" />
+                    </p>
+                    <p className="ed-epistemic-body">
+                      A recording reflects observations at capture time. It is not a current market
+                      quote. Live mode evaluates fresh provider data inside the Workbench.
+                    </p>
+                  </div>
+                  <div className="cl-epistemic-cell">
+                    <p className="cl-epistemic-head">
+                      <span>Policy decisions</span>
+                      <span className="cl-cobalt-square" aria-hidden="true" />
+                    </p>
+                    <p className="ed-epistemic-body">
+                      Allow means the configured checks passed at evaluation time. It does not
+                      guarantee a profitable or safe trade. Schema rejections occur before policy
+                      evaluation.
+                    </p>
+                  </div>
+                  <div className="cl-epistemic-cell">
+                    <p className="cl-epistemic-head">
+                      <span>Receipt integrity</span>
+                      <span className="cl-cobalt-square" aria-hidden="true" />
+                    </p>
+                    <p className="ed-epistemic-body">
+                      A valid Ed25519 receipt establishes integrity against the expected attestation
+                      key. It does not independently prove that external market data was correct.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="cl-s03-bottom-strip">
+              <div className="ed-container cl-s03-bottom-inner">
+                <span className="ed-mono-meta">© 2026 MAKO LABS · CONTROL LAYER</span>
+              </div>
+            </div>
+          </section>
+
+          {/* ===============================================================
+              04 — READY TO VERIFY CTA + MCP CONNECT + BLUEPRINT PLATE (MOCKUP 5)
+             =============================================================== */}
+          <section className="cl-s04-section" id="agent-guide">
+            <div className="ed-container cl-s04-grid">
+              <div className="cl-s04-left">
+                <p className="ed-mono-meta cl-s04-kicker">
+                  STATUS: PRODUCTION // VERSION: V 1.3 // ENGINE: ACTIVE
+                </p>
+
+                <h2 className="cl-s04-title">
+                  <span>Ready to verify</span>
+                  <span className="cl-h2-line">
+                    <span>before signing?</span>
+                    <span className="cl-s04-chevrons" aria-hidden="true">
+                      <PixelChevrons count={3} pixel={5} color="#153BF2" />
+                      <PixelChevrons count={3} pixel={5} color="#153BF2" />
+                    </span>
+                  </span>
+                </h2>
+
+                <p className="ed-lead cl-s04-lead">
+                  Mako checks Solana trades against market data, policy rules, and cryptographic
+                  receipts before your AI agent signs.
+                </p>
+
+                <div className="cl-s04-actions">
+                  <button type="button" className="ed-btn-primary" onClick={openWorkbenchDefault}>
+                    <span>Open Workbench</span>
+                    <span className="ed-arrow-glyph" aria-hidden="true">
+                      ↗
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="cl-guide-pill"
+                    onClick={() => onOpenWorkbench("connect")}
+                  >
+                    <span>Read Agent Guide</span>
+                    <span className="cl-version-chip">V 1.3</span>
+                  </button>
+                </div>
+
+                {/* Compact Interactive MCP Quick-Connect Strip (100% real copy + client tabs) */}
+                <div className="cl-mcp-bar" aria-label="Connect AI assistant via MCP">
+                  <div className="cl-mcp-head">
+                    <div className="ed-desk-tabs" role="tablist" aria-label="Supported AI clients">
+                      {(Object.keys(cliCommands) as CliTabId[]).map((tabId) => (
+                        <button
+                          key={tabId}
+                          type="button"
+                          role="tab"
+                          aria-selected={cliTab === tabId}
+                          className="ed-desk-tab"
+                          onClick={() => {
+                            setCliTab(tabId);
+                            setCopyState("idle");
+                          }}
+                        >
+                          {cliCommands[tabId].label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {copyState === "copied" ? (
+                      <span className="ed-desk-bell-confirm" role="status" aria-live="polite">
+                        <DeskBellVerifiedIcon active size={30} />
+                      </span>
+                    ) : (
+                      <a className="ed-mono-link" href="/SKILL.md">
+                        SKILL.md ↗
+                      </a>
+                    )}
+                  </div>
+
+                  <div className="ed-desk-specimen">
+                    <code>{cliCommands[cliTab].command}</code>
+                    <button
+                      type="button"
+                      className="ed-specimen-copy-btn"
+                      onClick={() => void handleCopySetup()}
+                    >
+                      {copyState === "copied"
+                        ? "Copied"
+                        : copyState === "failed"
+                          ? "Unavailable"
+                          : "Copy"}
+                    </button>
+                  </div>
+
+                  <p className="cl-mcp-trust">
+                    Mako signs decision receipts, not transactions. Read-only MCP · zero wallet
+                    custody.
+                  </p>
+                </div>
+              </div>
+
+              {/* Right Blueprint Courtyard Plate with Dashed Architectural Crosshairs */}
+              <div className="cl-s04-right">
+                <div className="cl-blueprint-stage">
+                  <div className="cl-blueprint-frame">
+                    <img
+                      src="/mako/editorial/hero-portal-halftone.webp"
+                      alt="Architectural blueprint plate of cantilevered stone halls under cobalt sky."
+                      loading="eager"
+                      decoding="sync"
+                      className="cl-blueprint-img"
+                    />
+                    <span className="cl-field-pill">FIELD TESTED 2026</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </main>
+
+        {/* ===============================================================
+            DEEP COBALT UTILITY BAND + OBSIDIAN EDITORIAL FOOTER (MOCKUP 5)
+           =============================================================== */}
+        <footer className="cl-footer">
+          <div className="cl-footer-cobalt-band" aria-hidden="true">
+            <div className="cl-footer-band-inner">
+              <span>&gt;&gt;&gt;&gt;&gt;&gt;&gt;</span>
+              <span className="cl-band-barcode">
+                <InlineBarcode width={52} height={15} color="#FAF8F2" />
+                <span>2149821-883</span>
+              </span>
+              <span className="cl-band-title">MAKO PRE-TRADE VERIFICATION PLATFORM</span>
+              <span className="cl-band-hide-sm">&gt;&gt;&gt;&gt;&gt;&gt;&gt;</span>
+              <span className="cl-band-barcode cl-band-hide-sm">
+                <InlineBarcode width={52} height={15} color="#FAF8F2" />
+                <span>2149821-883</span>
+              </span>
             </div>
           </div>
 
-          {/* 3 bottom architectural cards */}
-          <div className="mt-6 grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="arch-frame hover-lift rounded-lg p-5 space-y-2.5">
-              <Wrench size={18} weight="regular" className="text-[var(--accent-neon)]" />
-              <h3 className="text-base font-semibold text-[var(--text-primary)]">
-                Works with your assistant
-              </h3>
-              <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-                Exposes typed MCP tools including{" "}
-                <code className="font-mono text-[var(--text-primary)]">evaluate_swap</code>,{" "}
-                <code className="font-mono text-[var(--text-primary)]">check_this_call</code>,{" "}
-                <code className="font-mono text-[var(--text-primary)]">token_safety_check</code>,{" "}
-                <code className="font-mono text-[var(--text-primary)]">launch_triage</code>, and 6
-                more.
-              </p>
-            </div>
-
-            <div className="arch-frame hover-lift rounded-lg p-5 space-y-2.5">
-              <PlugsConnected size={18} weight="regular" className="text-[var(--accent-neon)]" />
-              <h3 className="text-base font-semibold text-[var(--text-primary)]">
-                Connect in one command
-              </h3>
-              <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-                Ready for <code className="font-mono text-[var(--text-primary)]">claude mcp add</code>,{" "}
-                <code className="font-mono text-[var(--text-primary)]">codex mcp add</code>, and
-                Antigravity over HTTP MCP with zero local private keys.
-              </p>
-            </div>
-
-            <div className="arch-frame hover-lift rounded-lg p-5 space-y-2.5">
-              <SealCheck size={18} weight="regular" className="text-[var(--accent-neon)]" />
-              <h3 className="text-base font-semibold text-[var(--text-primary)]">
-                Proof of every answer
-              </h3>
-              <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-                Every evaluation emits a canonical SHA-256 receipt hash and Ed25519 attestation
-                verifiable against{" "}
-                <code className="font-mono text-[var(--text-primary)]">
-                  /.well-known/firewall-attestation.json
-                </code>
-                .
-              </p>
-            </div>
-          </div>
-        </section>
-
-        {/* SECTION 05 — Start (Three steps + Pixelated Emerald Glow Frame) */}
-        <section id="agent-guide" className="scroll-mt-24 py-16 sm:py-20">
-          <div className="flex items-center justify-between gap-4 pb-4 border-b border-[var(--border-subtle)] text-xs text-[var(--text-muted)]">
-            <div className="flex items-center gap-3">
-              <span className="font-mono text-[var(--accent-neon)]">05</span>
-              <span className="text-[var(--text-secondary)] font-medium">Start</span>
-            </div>
-            <span className="font-mono">Three steps</span>
-          </div>
-
-          <div className="mt-8 arch-frame arch-frame-accent pixel-emerald-halo rounded-2xl p-6 sm:p-10 lg:p-12">
-            <div className="max-w-3xl mx-auto text-center">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[var(--accent-emerald-surface)] border border-[var(--accent-emerald-border)] text-xs font-medium text-[var(--accent-neon)]">
-                <ShieldCheck size={14} weight="regular" />
-                <span>Ready for Claude Code, Antigravity, and Codex</span>
+          <div className="cl-footer-obsidian">
+            <div className="ed-container cl-footer-main">
+              <div className="cl-footer-brand">
+                <div className="cl-footer-lockup">
+                  <a href="#top" className="cl-footer-giant-wordmark" aria-label="Mako top">
+                    MAKO
+                  </a>
+                  <img
+                    src="/mako/logos/mako.webp"
+                    alt=""
+                    aria-hidden="true"
+                    className="cl-footer-logo-mark"
+                    loading="eager"
+                    decoding="sync"
+                  />
+                </div>
+                <p className="cl-footer-tag-primary">Intelligence before execution.</p>
+                <p className="cl-footer-tag-sub">Solana Trade Policy Engine</p>
               </div>
 
-              <h2 className="display-head mt-4 text-3xl sm:text-5xl font-bold tracking-[-0.03em] text-[var(--text-primary)] leading-[1.06]">
-                Start with one line.
-              </h2>
-              <p className="mt-3 text-sm sm:text-base text-[var(--text-secondary)]">
-                Point your coding or trading assistant at our skill descriptor and run your first
-                Solana swap verification in seconds.
-              </p>
-            </div>
+              <div className="cl-footer-cols">
+                <div>
+                  <p className="cl-footer-col-head">
+                    <span className="cl-cobalt-dot" aria-hidden="true" />
+                    PRODUCT
+                  </p>
+                  <ul>
+                    <li>
+                      <a href="#how-it-works">How it works</a>
+                    </li>
+                    <li>
+                      <a href="#playbooks-inline">Playbooks</a>
+                    </li>
+                    <li>
+                      <a href="#playbooks">Replay Lab</a>
+                    </li>
+                    <li>
+                      <button type="button" onClick={openWorkbenchDefault}>
+                        Workbench
+                      </button>
+                    </li>
+                  </ul>
+                </div>
 
-            {/* 3 horizontal steps */}
-            <div className="mt-8 max-w-4xl mx-auto grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[var(--border-subtle)] rounded-xl bg-[var(--bg-canvas)]/85">
-              <div className="p-4 sm:p-5">
-                <span className="font-mono text-xs text-[var(--accent-neon)]">1</span>
-                <p className="mt-1.5 text-sm font-semibold text-[var(--text-primary)]">
-                  Copy this line
-                </p>
-                <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                  Grab the <code className="font-mono text-[var(--text-primary)]">/SKILL.md</code>{" "}
-                  setup command below.
-                </p>
-              </div>
-              <div className="p-4 sm:p-5">
-                <span className="font-mono text-xs text-[var(--accent-neon)]">2</span>
-                <p className="mt-1.5 text-sm font-semibold text-[var(--text-primary)]">
-                  Paste into your assistant
-                </p>
-                <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                  Works in Claude Code, Antigravity, or Codex.
-                </p>
-              </div>
-              <div className="p-4 sm:p-5">
-                <span className="font-mono text-xs text-[var(--accent-neon)]">3</span>
-                <p className="mt-1.5 text-sm font-semibold text-[var(--text-primary)]">
-                  Ask before swapping
-                </p>
-                <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                  &ldquo;Check this BONK mint before swapping.&rdquo;
-                </p>
-              </div>
-            </div>
+                <div>
+                  <p className="cl-footer-col-head">
+                    <span className="cl-cobalt-dot" aria-hidden="true" />
+                    DEVELOPERS
+                  </p>
+                  <ul>
+                    <li>
+                      <button type="button" onClick={() => onOpenWorkbench("connect")}>
+                        MCP Server
+                      </button>
+                    </li>
+                    <li>
+                      <a href="/llms.txt">REST API / llms.txt</a>
+                    </li>
+                    <li>
+                      <button type="button" onClick={() => onOpenWorkbench("verify")}>
+                        Ed25519 Receipts
+                      </button>
+                    </li>
+                    <li>
+                      <a href="/SKILL.md">Agent Guide</a>
+                    </li>
+                  </ul>
+                </div>
 
-            {/* Large interactive /SKILL.md Copy Bar */}
-            <div className="mt-6 max-w-3xl mx-auto rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-strong)] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
-                <TerminalWindow
-                  size={18}
-                  weight="regular"
-                  className="text-[var(--accent-neon)] shrink-0"
+                <div>
+                  <p className="cl-footer-col-head">
+                    <span className="cl-cobalt-dot" aria-hidden="true" />
+                    EVIDENCE
+                  </p>
+                  <ul>
+                    <li>
+                      <a
+                        href="https://www.coingecko.com/en/api/"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="cl-provider-inline"
+                      >
+                        <img
+                          src="/mako/logos/coingecko.webp"
+                          alt=""
+                          aria-hidden="true"
+                          className="cl-provider-logo"
+                          loading="eager"
+                          decoding="sync"
+                        />
+                        <span>CoinGecko</span>
+                      </a>
+                    </li>
+                    <li>
+                      <a href="#how-it-works" className="cl-provider-inline">
+                        <img
+                          src="/mako/logos/jupiter.webp"
+                          alt=""
+                          aria-hidden="true"
+                          className="cl-provider-logo"
+                          loading="eager"
+                          decoding="sync"
+                        />
+                        <span>Jupiter</span>
+                      </a>
+                    </li>
+                    <li>
+                      <a href="#agent-firewall" className="cl-provider-inline">
+                        <img
+                          src="/mako/logos/solana.webp"
+                          alt=""
+                          aria-hidden="true"
+                          className="cl-provider-logo"
+                          loading="eager"
+                          decoding="sync"
+                        />
+                        <span>Solana</span>
+                      </a>
+                    </li>
+                    <li>
+                      <a href="#agent-firewall">Squads v4 Devnet</a>
+                    </li>
+                  </ul>
+                </div>
+              </div>
+
+              {/* Lush Overlapping Real Sticker Collage (Mockup 5 bottom-right) */}
+              <div className="cl-footer-stickers" aria-hidden="true">
+                <img
+                  src="/mako/stickers/control-pretrade.webp"
+                  alt=""
+                  className="cl-fs-1"
+                  loading="eager"
+                  decoding="sync"
                 />
-                <code className="font-mono text-xs sm:text-sm text-[var(--text-primary)] break-all sm:truncate">
-                  {skillSetupLine}
-                </code>
+                <img
+                  src="/mako/stickers/forensics-token-mint.webp"
+                  alt=""
+                  className="cl-fs-2"
+                  loading="eager"
+                  decoding="sync"
+                />
+                <img
+                  src="/mako/stickers/liquidity-fresh-depth.webp"
+                  alt=""
+                  className="cl-fs-3"
+                  loading="eager"
+                  decoding="sync"
+                />
+                <img
+                  src="/mako/stickers/verdict-allow.webp"
+                  alt=""
+                  className="cl-fs-4"
+                  loading="eager"
+                  decoding="sync"
+                />
+                <img
+                  src="/mako/stickers/verdict-block.webp"
+                  alt=""
+                  className="cl-fs-5"
+                  loading="eager"
+                  decoding="sync"
+                />
               </div>
-              <CopyButton
-                text={skillSetupLine}
-                label="Copy"
-                copiedLabel="Copied"
-                size="md"
-                variant="accent"
-                className="shrink-0"
-                ariaLabel="Copy SKILL.md agent setup line"
-              />
             </div>
 
-            {/* Action buttons */}
-            <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
-              <button
-                type="button"
-                onClick={() => onOpenWorkbench("firewall")}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[var(--accent-neon)] hover:bg-[var(--accent-emerald-hover)] text-[var(--text-on-accent)] text-sm font-semibold whitespace-nowrap cursor-pointer"
-              >
-                <span>Open Interactive Workbench</span>
-                <ArrowRight size={15} weight="bold" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onOpenWorkbench("connect")}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[var(--bg-interactive)] hover:bg-[var(--bg-interactive-hover)] border border-[var(--border-strong)] text-[var(--text-primary)] text-sm font-medium whitespace-nowrap cursor-pointer"
-              >
-                <PlugsConnected size={15} weight="regular" className="text-[var(--accent-neon)]" />
-                <span>Connect Agent Guide</span>
-              </button>
-
-              <a
-                href="/SKILL.md"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="tactile-btn inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-interactive)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] text-sm font-medium whitespace-nowrap"
-              >
-                <span>Inspect /SKILL.md</span>
-                <ArrowSquareOut size={15} weight="regular" />
-              </a>
+            <div className="cl-footer-bottom">
+              <div className="ed-container cl-footer-bottom-inner">
+                <span className="cl-footer-op">
+                  <span className="cl-cobalt-dot" aria-hidden="true" />
+                  STATUS: ALL SYSTEMS OPERATIONAL
+                </span>
+                <span className="cl-footer-ver">VERSION: V 1.3</span>
+                <span className="cl-footer-bar">
+                  <InlineBarcode width={48} height={14} color="#8D909A" />
+                  <span>2149821-883</span>
+                </span>
+                <a
+                  className="cl-footer-cg"
+                  href="https://www.coingecko.com/en/api/"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Data provided by CoinGecko
+                </a>
+                <span className="cl-footer-copy">© 2026 MAKO</span>
+                <a className="cl-footer-top" href="#top">
+                  Back to top ↑
+                </a>
+              </div>
             </div>
           </div>
-        </section>
-      </main>
-
-      <Footer />
-    </div>
+        </footer>
+      </div>
+    </MotionConfig>
   );
 }

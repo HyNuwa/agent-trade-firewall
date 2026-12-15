@@ -28,3 +28,4 @@ L7 One branch per review unit, each based on the preceding branch. Revert in rev
 2. feat/mako-lab: T3 + T4 browser lab, routing and pixel glyphs. Browser proof: recorded workflow and navigation.
 3. feat/mako-art: T2 shark renderer and scoped stylesheet. Visual proof in the assembled landing; not mounted alone.
 4. feat/mako-landing: T2 + T4 switch landing, remove old matrix, update branding and README. Requires size:exception for replacement.
+L8 Local stack: c5f8e42 (304 lines), 9dc8e2b (301), d8121fc (377); each medium/under_budget. Final T2/T4 integration is the commit containing this entry. No PR created. Full integration checks in L4–L5, not independent CI.
