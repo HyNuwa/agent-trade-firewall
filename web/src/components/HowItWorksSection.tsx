@@ -1,18 +1,7 @@
 import { useState } from "react";
-import {
-  ArrowRight,
-  CaretDown,
-  Check,
-  CheckCircle,
-  Code,
-  SealCheck,
-  ShieldCheck,
-  ShieldSlash,
-  X,
-  XCircle,
-} from "@phosphor-icons/react";
 import { CANONICAL_BONK_MINT, LOOKALIKE_BONK_MINT } from "../lib/format";
 import { CopyButton } from "./CopyButton";
+import { PixelIcon } from "./PixelIcon";
 
 type ExampleVariant = "lookalike" | "canonical";
 
@@ -38,7 +27,7 @@ type ExampleShowcase = {
 const EXAMPLES: Record<ExampleVariant, ExampleShowcase> = {
   lookalike: {
     id: "lookalike",
-    toggleLabel: "Look-alike (Block)",
+    toggleLabel: "Look-alike BONK",
     verdict: "block",
     verdictLabel: "Block",
     verdictHeadline: "5 hard policy failures detected before signing",
@@ -89,7 +78,7 @@ const EXAMPLES: Record<ExampleVariant, ExampleShowcase> = {
   },
   canonical: {
     id: "canonical",
-    toggleLabel: "Canonical BONK (Allow)",
+    toggleLabel: "Canonical BONK",
     verdict: "allow",
     verdictLabel: "Allow",
     verdictHeadline: "All 11 active policy rules verified cleanly",
@@ -141,298 +130,129 @@ const EXAMPLES: Record<ExampleVariant, ExampleShowcase> = {
   },
 };
 
-const STEPS: ReadonlyArray<{ number: string; title: string; body: string; delayClass: string }> = [
-  {
-    number: "01",
-    title: "You ask",
-    body: "Send a token mint, trade intent, or pasted Telegram call to your AI assistant.",
-    delayClass: "stagger-delay-1",
-  },
-  {
-    number: "02",
-    title: "Mako checks",
-    body: "The MCP gate strips injected overrides and evaluates up to 14 deterministic policy rules.",
-    delayClass: "stagger-delay-2",
-  },
-  {
-    number: "03",
-    title: "Sources cross-check",
-    body: "CoinGecko Pro, Jupiter V2, and Solana RPC verify identity, liquidity, authorities, and spread.",
-    delayClass: "stagger-delay-3",
-  },
-  {
-    number: "04",
-    title: "Signed verdict & receipt",
-    body: "Your agent receives Allow, Block, or Escalate paired with an Ed25519-signed receipt.",
-    delayClass: "stagger-delay-4",
-  },
-];
-
 type HowItWorksSectionProps = {
+  playbookCount: number;
   onJumpToPlaybooks: () => void;
 };
 
-export function HowItWorksSection({ onJumpToPlaybooks }: HowItWorksSectionProps) {
+export function HowItWorksSection({
+  playbookCount,
+  onJumpToPlaybooks,
+}: HowItWorksSectionProps) {
   const [variant, setVariant] = useState<ExampleVariant>("lookalike");
-  const [jsonOpen, setJsonOpen] = useState(false);
-
   const active = EXAMPLES[variant];
-  const jsonText = JSON.stringify(active.mcpJson, null, 2);
+  const json = JSON.stringify(active.mcpJson, null, 2);
 
   return (
-    <section id="how-it-works" className="scroll-mt-24 py-16 sm:py-20">
-      {/* Section editorial divider */}
-      <div className="flex items-center justify-between gap-4 pb-4 border-b border-[var(--border-subtle)] text-xs text-[var(--text-muted)]">
-        <div className="flex items-center gap-3">
-          <span className="font-mono text-[var(--accent-neon)]">01</span>
-          <span className="text-[var(--text-secondary)] font-medium">How it works</span>
+    <section id="how-it-works" className="fw-section fw-demo">
+      <div className="fw-demo-copy">
+        <p className="fw-kicker">(01) / How it works</p>
+        <h2>
+          Same ticker.
+          <br />
+          <em>Different token.</em>
+        </h2>
+        <p className="fw-note">
+          Two Solana tokens can share the ticker BONK. Agent Trade Firewall verifies the exact Mint
+          against CoinGecko, audits the routed pool, and returns an Ed25519-signed Decision Receipt
+          before your agent ever touches a signer.
+        </p>
+        <div className="fw-demo-meta">
+          <span className="fw-demo-chip">
+            <PixelIcon name="shield" size={14} />
+            Deterministic Policy Gate
+          </span>
+          <span className="fw-demo-chip">
+            <PixelIcon name="lock" size={14} />
+            Zero Signing Authority
+          </span>
         </div>
-        <span className="font-mono">Example: BONK</span>
+        <button type="button" className="fw-text-link fw-demo-cta" onClick={onJumpToPlaybooks}>
+          Browse {playbookCount} playbooks <PixelIcon name="arrow" size={16} />
+        </button>
       </div>
 
-      {/* Headline + right-side explainer */}
-      <div className="mt-8 grid grid-cols-1 lg:grid-cols-12 gap-6 items-end">
-        <div className="lg:col-span-7">
-          <h2 className="display-head text-3xl sm:text-4xl font-bold tracking-[-0.025em] text-[var(--text-primary)] leading-[1.1]">
-            Is this the <em>real BONK?</em>
-          </h2>
+      <article className="fw-receipt" data-verdict={active.verdict}>
+        <div className="fw-receipt-top">
+          <div className="fw-tabs" role="group" aria-label="Recorded BONK examples">
+            {Object.values(EXAMPLES).map((example) => (
+              <button
+                key={example.id}
+                type="button"
+                aria-pressed={variant === example.id}
+                onClick={() => setVariant(example.id)}
+              >
+                <PixelIcon
+                  name={example.verdict === "block" ? "warning" : "check"}
+                  size={14}
+                />
+                {example.toggleLabel}
+              </button>
+            ))}
+          </div>
+          <span className="fw-attest-badge">
+            <PixelIcon name="shield" size={13} />
+            Ed25519 Signed
+          </span>
         </div>
-        <div className="lg:col-span-5 flex flex-col items-start lg:items-end gap-3">
-          <p className="text-sm sm:text-base text-[var(--text-secondary)] lg:text-right leading-relaxed">
-            Every trade intent passes through the same read-only policy engine before any wallet or
-            signer touches a transaction.
+
+        <div key={active.id} className="fw-receipt-body" aria-live="polite">
+          <p className="fw-input">
+            <span className="fw-input-tag">INTENT</span>
+            <span>{active.userPrompt}</span>
           </p>
-          <button
-            type="button"
-            onClick={onJumpToPlaybooks}
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--accent-neon)] hover:text-[var(--accent-emerald-hover)] cursor-pointer"
-          >
-            <span>Explore playbooks</span>
-            <ArrowRight size={15} weight="regular" />
-          </button>
-        </div>
-      </div>
 
-      {/* 4 numbered architectural step cards */}
-      <div className="mt-10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {STEPS.map((step) => (
-          <div
-            key={step.number}
-            className={`arch-frame hover-lift stagger-card ${step.delayClass} rounded-lg p-5 flex flex-col justify-between gap-4`}
-          >
-            <span className="font-mono text-xs text-[var(--accent-neon)]">{step.number}</span>
-            <div>
-              <h3 className="text-base font-semibold text-[var(--text-primary)]">{step.title}</h3>
-              <p className="mt-1.5 text-sm text-[var(--text-secondary)] leading-relaxed">
-                {step.body}
-              </p>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* Split "An example answer" showcase panel */}
-      <div className="mt-8 arch-frame rounded-xl overflow-hidden">
-        <div className="px-5 py-4 border-b border-[var(--border-subtle)] bg-[var(--bg-code)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div>
-            <p className="text-sm font-semibold text-[var(--text-primary)]">An example answer</p>
-            <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-              Compare two recorded examples of tokens with the same ticker.
-            </p>
-          </div>
-
-          <div
-            role="tablist"
-            aria-label="Compare BONK look-alike and canonical BONK"
-            className="inline-flex items-center gap-1 p-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] w-fit"
-          >
-            {(["lookalike", "canonical"] as const).map((key) => {
-              const isSelected = variant === key;
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  role="tab"
-                  aria-selected={isSelected}
-                  onClick={() => setVariant(key)}
-                  className={`px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap cursor-pointer ${
-                    isSelected
-                      ? "bg-[var(--bg-interactive)] text-[var(--text-primary)] border border-[var(--border-strong)]"
-                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent"
-                  }`}
-                >
-                  {EXAMPLES[key].toggleLabel}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Two-column split without nested bordered cards */}
-        <div
-          key={active.id}
-          className="panel-reveal grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-[var(--border-subtle)]"
-        >
-          {/* Left half: What it means */}
-          <div className="p-5 sm:p-6">
-            <p className="text-xs font-medium text-[var(--text-muted)]">What it means</p>
-            <h3 className="mt-1.5 text-lg font-semibold text-[var(--text-primary)]">
-              {active.verdictHeadline}
-            </h3>
-
-            <dl className="mt-5 divide-y divide-[var(--border-divider)]">
-              {active.rows.map((row) => (
-                <div key={row.label} className="py-3.5 first:pt-0 last:pb-0 flex items-start gap-3">
-                  {row.status === "pass" ? (
-                    <CheckCircle
-                      size={18}
-                      weight="regular"
-                      className="text-[var(--accent-neon)] shrink-0 mt-0.5"
-                    />
-                  ) : (
-                    <XCircle
-                      size={18}
-                      weight="regular"
-                      className="text-[var(--verdict-block)] shrink-0 mt-0.5"
-                    />
-                  )}
-                  <div className="min-w-0">
-                    <dt className="text-sm font-medium text-[var(--text-primary)]">{row.label}</dt>
-                    <dd className="text-xs text-[var(--text-secondary)] mt-0.5 leading-relaxed">
-                      {row.detail}
-                    </dd>
-                  </div>
-                </div>
-              ))}
-            </dl>
-          </div>
-
-          {/* Right half: What you see in your AI agent */}
-          <div className="p-5 sm:p-6 bg-[var(--bg-code)]/55 flex flex-col justify-between gap-5">
-            <div>
-              <p className="text-xs font-medium text-[var(--text-muted)]">
-                What you see in your AI agent
-              </p>
-
-              {/* User prompt bubble */}
-              <div className="mt-4 flex justify-end">
-                <div className="max-w-[92%] rounded-xl rounded-tr-sm bg-[var(--bg-interactive)] px-4 py-3 text-xs sm:text-sm text-[var(--text-primary)] font-mono leading-relaxed">
-                  {active.userPrompt}
-                </div>
-              </div>
-
-              {/* Firewall assistant response surface */}
-              <div className="mt-4 rounded-xl rounded-tl-sm bg-[var(--bg-surface)] p-4 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    {active.verdict === "allow" ? (
-                      <ShieldCheck
-                        size={18}
-                        weight="regular"
-                        className="text-[var(--accent-neon)]"
-                      />
-                    ) : (
-                      <ShieldSlash
-                        size={18}
-                        weight="regular"
-                        className="text-[var(--verdict-block)]"
-                      />
-                    )}
-                    <span className="text-sm font-semibold text-[var(--text-primary)]">
-                      Mako
-                    </span>
-                  </div>
-
-                  <span
-                    className={`px-2.5 py-0.5 rounded text-xs font-semibold border ${
-                      active.verdict === "allow"
-                        ? "bg-[var(--accent-emerald-surface)] border-[var(--accent-emerald-border)] text-[var(--accent-neon)]"
-                        : "bg-[var(--verdict-block-surface)] border-[var(--verdict-block-border)] text-[var(--verdict-block-text)]"
-                    }`}
-                  >
-                    {active.verdictLabel}
-                  </span>
-                </div>
-
-                <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
-                  {active.agentSummary}
-                </p>
-
-                <ul className="space-y-1.5 text-xs text-[var(--text-secondary)]">
-                  {active.agentBullets.map((bullet) => (
-                    <li key={bullet} className="flex items-start gap-2">
-                      {active.verdict === "allow" ? (
-                        <Check
-                          size={13}
-                          weight="bold"
-                          className="mt-0.5 text-[var(--accent-neon)] shrink-0"
-                        />
-                      ) : (
-                        <X
-                          size={13}
-                          weight="bold"
-                          className="mt-0.5 text-[var(--verdict-block)] shrink-0"
-                        />
-                      )}
-                      <span>{bullet}</span>
-                    </li>
-                  ))}
-                </ul>
-
-                <div className="pt-2.5 border-t border-[var(--border-divider)] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
-                  <span className="inline-flex items-center gap-1.5 text-[var(--text-secondary)]">
-                    <SealCheck
-                      size={14}
-                      weight="regular"
-                      className="text-[var(--accent-neon)]"
-                    />
-                    <span>Ed25519 signed receipt</span>
-                  </span>
-                  <span>Data provided by CoinGecko</span>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Bottom expandable JSON bar */}
-        <div className="border-t border-[var(--border-subtle)] bg-[var(--bg-code)]">
-          <button
-            type="button"
-            onClick={() => setJsonOpen((prev) => !prev)}
-            aria-expanded={jsonOpen}
-            className="w-full px-5 py-3.5 flex items-center justify-between gap-3 text-left text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
-          >
-            <span className="inline-flex items-center gap-2">
-              <Code size={15} weight="regular" className="text-[var(--accent-neon)]" />
-              <span>For developers: the same answer as JSON</span>
+          <div className="fw-verdict-row">
+            <span className="fw-verdict-pill" data-verdict={active.verdictLabel}>
+              <PixelIcon
+                name={active.verdict === "block" ? "warning" : "check"}
+                size={15}
+              />
+              {active.verdictLabel}
             </span>
-            <CaretDown
-              size={15}
-              weight="regular"
-              className="shrink-0"
-              style={{
-                transform: jsonOpen ? "rotate(180deg)" : "rotate(0deg)",
-                transition: "transform 180ms var(--ease-out)",
-              }}
-            />
-          </button>
+            <span className="fw-verdict-headline">{active.verdictHeadline}</span>
+          </div>
 
-          {jsonOpen ? (
-            <div className="panel-reveal px-5 pb-5 border-t border-[var(--border-divider)]">
-              <div className="pt-3 flex items-center justify-between gap-2 mb-2">
-                <span className="font-mono text-[11px] text-[var(--text-muted)]">
-                  MCP tool response payload
-                </span>
-                <CopyButton text={jsonText} label="Copy JSON" size="sm" />
+          <p className="fw-receipt-summary">{active.agentSummary}</p>
+
+          <details className="fw-receipt-details">
+            <summary>Rule findings summary ({active.agentBullets.length})</summary>
+            <ul>
+              {active.agentBullets.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
+          </details>
+
+          <dl className="fw-receipt-dl">
+            {active.rows.map((row) => (
+              <div key={row.label}>
+                <dt>{row.label}</dt>
+                <dd>
+                  <span className="fw-row-status" data-status={row.status}>
+                    <PixelIcon name={row.status === "pass" ? "check" : "cross"} size={12} />
+                    {row.status}
+                  </span>
+                  <span>{row.detail}</span>
+                </dd>
               </div>
-              <pre className="rounded-lg bg-[var(--bg-canvas)] p-4 text-xs font-mono text-[var(--text-secondary)] overflow-x-auto leading-relaxed">
-                {jsonText}
-              </pre>
-            </div>
-          ) : null}
+            ))}
+          </dl>
         </div>
-      </div>
+
+        <details className="fw-receipt-json">
+          <summary>
+            <span className="fw-json-label">
+              <PixelIcon name="code" size={15} />
+              Recorded example · MCP JSON
+            </span>
+          </summary>
+          <div className="fw-json-bar">
+            <CopyButton text={json} label="Copy JSON" size="sm" />
+          </div>
+          <pre>{json}</pre>
+        </details>
+      </article>
     </section>
   );
 }

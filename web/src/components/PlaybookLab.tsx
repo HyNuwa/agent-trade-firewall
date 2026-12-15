@@ -25,8 +25,10 @@ export function PlaybookLab({ playbooks }: { playbooks: PlaybookCatalogItem[] })
 
   return (
     <main className="mako-lab">
-      <nav aria-label="Mako">
-        <a href="#" className="lab-wordmark" aria-label="Mako home">Mako</a>
+      <nav aria-label="Agent Trade Firewall">
+        <a href="#" className="lab-wordmark" aria-label="Agent Trade Firewall home">
+          <PixelIcon name="shield" size={20} /> Firewall
+        </a>
         <a href="#workbench" className="lab-pill">Open Workbench <PixelIcon name="upRight" /></a>
       </nav>
       <header>
@@ -75,7 +77,12 @@ export function PlaybookLab({ playbooks }: { playbooks: PlaybookCatalogItem[] })
           );
         })}
       </section>
-      <footer>Data by CoinGecko API <a href="#">Back to Mako <PixelIcon name="upRight" /></a></footer>
+      <footer>
+        <a href="https://www.coingecko.com/en/api/" target="_blank" rel="noreferrer">
+          Data provided by CoinGecko
+        </a>
+        <a href="#">Back to Overview <PixelIcon name="upRight" /></a>
+      </footer>
     </main>
   );
 }

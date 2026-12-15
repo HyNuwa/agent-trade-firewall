@@ -1,33 +1,49 @@
 import { useState } from "react";
 import { PixelIcon } from "./PixelIcon";
 
-export function MakoLogo() {
+export function FirewallLogo({ compact = false }: { compact?: boolean }) {
   return (
-    <a className="mk-brand" href="#top" aria-label="Mako home">
-      <svg width="43" height="34" viewBox="0 0 52 40" fill="currentColor" aria-hidden="true">
-        <path d="M1 35Q23 30 31 2Q17 5 1 35ZM12 35Q27 30 33 13L49 3Q40 19 51 35H12Z" />
-      </svg>
-      Mako
+    <a className="fw-brand" href="#top" aria-label="Agent Trade Firewall home">
+      <span className="fw-brand-mark" aria-hidden="true">
+        <PixelIcon name="shield" size={20} />
+      </span>
+      <span className="fw-brand-wordmark">
+        <span className="fw-brand-title">FIREWALL</span>
+        {!compact && <span className="fw-brand-sub">AGENT TRADE</span>}
+      </span>
     </a>
   );
 }
 
 export function LandingNav({ onOpenWorkbench }: { onOpenWorkbench: () => void }) {
   const [open, setOpen] = useState(false);
+
   return (
-    <header className="mk-header" onKeyDown={e => { if (e.key === "Escape") setOpen(false); }}>
-      <MakoLogo />
-      <nav aria-label="Primary" id="mk-nav" data-open={open} onClick={() => setOpen(false)}>
-        <a href="#playbooks">Playbooks</a>
+    <header
+      className="fw-header"
+      onKeyDown={(e) => {
+        if (e.key === "Escape") setOpen(false);
+      }}
+    >
+      <FirewallLogo />
+      <nav aria-label="Primary" id="fw-nav" data-open={open} onClick={() => setOpen(false)}>
         <a href="#how-it-works">How it works</a>
+        <a href="#playbooks-inline">Playbooks</a>
+        <a href="#agent-firewall">Evidence</a>
         <a href="#agent-guide">Agent guide</a>
       </nav>
-      <button className="mk-pill mk-glass" onClick={onOpenWorkbench}>
-        Open Workbench <PixelIcon name="upRight" />
+      <button type="button" className="fw-pill fw-nav-cta" onClick={onOpenWorkbench}>
+        Open Workbench <PixelIcon name="upRight" size={15} />
       </button>
-      <button className="mk-menu mk-glass" aria-expanded={open} aria-controls="mk-nav"
-        aria-label="Navigation menu" onClick={() => setOpen(!open)}>
-        <PixelIcon name={open ? "close" : "menu"} />
+      <button
+        type="button"
+        className="fw-menu"
+        aria-expanded={open}
+        aria-controls="fw-nav"
+        aria-label="Navigation menu"
+        onClick={() => setOpen(!open)}
+      >
+        <PixelIcon name={open ? "close" : "menu"} size={18} />
       </button>
     </header>
   );

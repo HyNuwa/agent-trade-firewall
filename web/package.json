@@ -13,6 +13,7 @@
     "@fontsource/ibm-plex-sans": "^5.2.5",
     "@fontsource/jetbrains-mono": "^5.2.5",
     "@phosphor-icons/react": "^2.1.7",
+    "pixelarticons": "^2.4.2",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },
