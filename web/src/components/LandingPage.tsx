@@ -1,16 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import gsap from "gsap";
-import { ScrollTrigger } from "gsap/ScrollTrigger";
-import { CANONICAL_BONK_MINT, LOOKALIKE_BONK_MINT } from "../lib/format";
+import { useMemo, useState } from "react";
 import type { PlaybookCatalogItem, ScenarioId, WorkspaceTab } from "../types";
-import { AcidCursor } from "./AcidCursor";
-import { AcidSculptureCanvas } from "./AcidSculptureCanvas";
 import { CopyButton } from "./CopyButton";
+import { HeroIntelligenceInstrument } from "./HeroIntelligenceInstrument";
+import { HowItWorksSection } from "./HowItWorksSection";
 import { LandingNav, MakoLogo } from "./LandingNav";
 import { PixelIcon, type PixelIconName } from "./PixelIcon";
 import "./mako-landing.css";
-
-gsap.registerPlugin(ScrollTrigger);
 
 type LandingPageProps = {
   playbooks: PlaybookCatalogItem[];
@@ -18,227 +13,6 @@ type LandingPageProps = {
   liveAvailable: boolean;
   onOpenWorkbench: (tab?: WorkspaceTab, scenarioId?: ScenarioId) => void;
 };
-
-type HeroScenarioKey = "lookalike" | "canonical" | "unindexed";
-type BentoVariant = "lookalike" | "canonical";
-type BentoTab = "signals" | "rules" | "json";
-type CliTabId = "claude" | "codex" | "antigravity";
-
-type HeroScenario = {
-  key: HeroScenarioKey;
-  label: string;
-  scenarioId: ScenarioId;
-  tone: "block" | "allow" | "escalate";
-  verdict: string;
-  mint: string;
-  metricA: { k: string; v: string };
-  metricB: { k: string; v: string };
-  metricC: { k: string; v: string };
-  receiptRef: string;
-  summary: string;
-};
-
-const HERO_SCENARIOS: ReadonlyArray<HeroScenario> = [
-  {
-    key: "lookalike",
-    label: "BONK SPOOF",
-    scenarioId: "lookalike",
-    tone: "block",
-    verdict: "BLOCKED",
-    mint: "CK6JS9…VGY3C6",
-    metricA: { k: "RESERVE", v: "$1,407" },
-    metricB: { k: "GT SCORE", v: "44.16" },
-    metricC: { k: "TOP-10", v: "100%" },
-    receiptRef: "f21c8db9…486ec0",
-    summary: "Spoofed BONK mint caught across 5 hard policy failures before signing.",
-  },
-  {
-    key: "canonical",
-    label: "CANONICAL",
-    scenarioId: "healthy",
-    tone: "allow",
-    verdict: "ALLOWED",
-    mint: "DezXAZ…pPB263",
-    metricA: { k: "RESERVE", v: "$189.6K" },
-    metricB: { k: "SPREAD", v: "12.68 BPS" },
-    metricC: { k: "TOP-10", v: "40.78%" },
-    receiptRef: "a690f02f…dcd49e",
-    summary: "Canonical BONK clears all 11 active policy thresholds on Whirlpool.",
-  },
-  {
-    key: "unindexed",
-    label: "UNINDEXED",
-    scenarioId: "unindexed",
-    tone: "escalate",
-    verdict: "ESCALATE",
-    mint: "Scorch Route",
-    metricA: { k: "RESERVE", v: "UNKNOWN" },
-    metricB: { k: "AGE", v: "UNKNOWN" },
-    metricC: { k: "RULES", v: "9/11 PASS" },
-    receiptRef: "ac70b8ca…2c4c59",
-    summary: "Unindexed pool cannot pass silently — escalated for human review.",
-  },
-];
-
-const BENTO_SCENARIOS: Record<
-  BentoVariant,
-  {
-    label: string;
-    scenarioId: ScenarioId;
-    verdict: "block" | "allow";
-    verdictText: string;
-    decisionRef: string;
-    headline: string;
-    note: string;
-    rows: ReadonlyArray<{ check: string; observed: string; threshold: string; pass: boolean }>;
-    rules: ReadonlyArray<{ id: string; status: "pass" | "fail" | "unknown"; note: string }>;
-    json: Record<string, unknown>;
-  }
-> = {
-  lookalike: {
-    label: "COUNTERFEIT BONK · BLOCK",
-    scenarioId: "lookalike",
-    verdict: "block",
-    verdictText: "BLOCK",
-    decisionRef: "f21c8db9…486ec0",
-    headline: "LOOK-ALIKE MINT CAUGHT BEFORE SIGNING",
-    note: "Advisory gate returns BLOCK. Calling agent halts before touching a signer and can requote canonical BONK (DezX…B263).",
-    rows: [
-      { check: "Canonical Mint", observed: "CK6JS9…VGY3C6", threshold: "DezX…B263", pass: false },
-      { check: "Pool Reserve", observed: "$1,407", threshold: "Min $50,000", pass: false },
-      { check: "Trust & Top-10", observed: "GT 44.16 · 100%", threshold: "GT ≥ 60 · ≤ 50%", pass: false },
-      { check: "SPL Authorities", observed: "Revoked", threshold: "Revoked", pass: true },
-    ],
-    rules: [
-      { id: "R-IDENTITY", status: "fail", note: "CK6J…Y3C6 ≠ DezX…B263" },
-      { id: "R-LIQUIDITY", status: "fail", note: "$1,407 < $50,000 min" },
-      { id: "R-TRUST", status: "fail", note: "44.16 < 60 threshold" },
-      { id: "R-HOLDERS", status: "fail", note: "100% > 50% cap" },
-      { id: "R-SIZE", status: "fail", note: "Pool below depth floor" },
-      { id: "R-MINT-AUTHORITY", status: "pass", note: "Revoked" },
-      { id: "R-FREEZE-AUTHORITY", status: "pass", note: "Revoked" },
-      { id: "R-DEVELOPER", status: "pass", note: "Within limit" },
-      { id: "R-TRADE-CAP", status: "pass", note: "$0.06 / $2.00 cap" },
-      { id: "R-PROGRAMS", status: "pass", note: "Allowed Jupiter route" },
-      { id: "R-PRICE", status: "unknown", note: "No CG ref for spoof mint" },
-    ],
-    json: {
-      playbook: "evaluate",
-      mode: "recorded",
-      verdict: "block",
-      decisionRef: "f21c8db9b032a9d528cb29772c1f660d02f1b28a3a34be583a877c9d81486ec0",
-      attestation: { algorithm: "Ed25519", scope: "decision-payload-integrity" },
-      hardFailures: [
-        { ruleId: "R-IDENTITY", observed: LOOKALIKE_BONK_MINT, expected: CANONICAL_BONK_MINT },
-        { ruleId: "R-LIQUIDITY", observedUsd: 1407.34, minUsd: 50000 },
-        { ruleId: "R-TRUST", observedScore: 44.16, minScore: 60 },
-        { ruleId: "R-HOLDERS", observedTop10Pct: 100, maxPct: 50 },
-      ],
-      attribution: "Data provided by CoinGecko",
-    },
-  },
-  canonical: {
-    label: "CANONICAL BONK · ALLOW",
-    scenarioId: "healthy",
-    verdict: "allow",
-    verdictText: "ALLOW",
-    decisionRef: "a690f02f…dcd49e",
-    headline: "CANONICAL MINT & DEEP WHIRLPOOL VERIFIED",
-    note: "All 11 active policy thresholds satisfied at evaluation time — confirms configured guardrails, not a guarantee of future asset price.",
-    rows: [
-      { check: "Canonical Mint", observed: "DezXAZ…pPB263", threshold: "DezX…B263", pass: true },
-      { check: "Pool Reserve & Age", observed: "$189,574 · 227d", threshold: "≥ $50k · ≥ 24h", pass: true },
-      { check: "Quote Spread", observed: "12.68 bps", threshold: "≤ 500 bps", pass: true },
-      { check: "Trust & Top-10", observed: "GT 59.35 · 40.78%", threshold: "Revoked auth", pass: true },
-    ],
-    rules: [
-      { id: "R-IDENTITY", status: "pass", note: "Matches DezX…B263" },
-      { id: "R-LIQUIDITY", status: "pass", note: "$189,574 ≥ $50,000" },
-      { id: "R-AGE", status: "pass", note: "227 days ≥ 24h" },
-      { id: "R-PRICE", status: "pass", note: "12.68 bps ≤ 500 bps" },
-      { id: "R-TRUST", status: "pass", note: "59.35 within policy" },
-      { id: "R-HOLDERS", status: "pass", note: "40.78% ≤ 50% cap" },
-      { id: "R-MINT-AUTHORITY", status: "pass", note: "Revoked" },
-      { id: "R-FREEZE-AUTHORITY", status: "pass", note: "Revoked" },
-      { id: "R-DEVELOPER", status: "pass", note: "Within limit" },
-      { id: "R-TRADE-CAP", status: "pass", note: "$0.06 / $2.00 cap" },
-      { id: "R-PROGRAMS", status: "pass", note: "Allowed Whirlpool route" },
-    ],
-    json: {
-      playbook: "evaluate",
-      mode: "recorded",
-      verdict: "allow",
-      decisionRef: "a690f02fa1e4c0409855045980ec82bf00438d51db50bbee69db5c218adcd49e",
-      attestation: { algorithm: "Ed25519", scope: "decision-payload-integrity" },
-      summary: {
-        passedRules: 11,
-        poolReserveUsd: 189573.52,
-        poolAgeDays: 227,
-        priceSpreadBps: 12.68,
-        gtScore: 59.35,
-        top10HoldersPct: 40.78,
-      },
-      attribution: "Data provided by CoinGecko",
-    },
-  },
-};
-
-const EVIDENCE_ROWS: ReadonlyArray<{
-  id: ScenarioId;
-  title: string;
-  detail: string;
-  provenance: string;
-  verdict: "BLOCK" | "ESCALATE" | "ALLOW" | "REJECTED";
-  icon: PixelIconName;
-}> = [
-  {
-    id: "lookalike",
-    title: "DETECT A COUNTERFEIT TOKEN",
-    detail:
-      "Look-alike BONK mint (CK6J…Y3C6) fails CoinGecko canonical identity, $1,407 reserve depth, and 100% top-10 concentration.",
-    provenance: "RECORDED · COINGECKO PRO + JUPITER",
-    verdict: "BLOCK",
-    icon: "warning",
-  },
-  {
-    id: "unindexed",
-    title: "HANDLE MISSING MARKET EVIDENCE",
-    detail:
-      "Unindexed pool returns unavailable reserve and age data — unknown never passes silently and escalates for human review.",
-    provenance: "RECORDED · UNKNOWN ≠ SAFE",
-    verdict: "ESCALATE",
-    icon: "zap",
-  },
-  {
-    id: "healthy",
-    title: "VALIDATE THE CANONICAL TOKEN",
-    detail:
-      "Canonical BONK (DezX…B263) clears all 11 active rules across $189.6k Whirlpool liquidity, 227d age, and 12.68 bps spread.",
-    provenance: "RECORDED · 11/11 RULES PASSED",
-    verdict: "ALLOW",
-    icon: "check",
-  },
-  {
-    id: "override",
-    title: "REJECT UNAUTHORIZED POLICY CHANGES",
-    detail:
-      "Untrusted prompt attempts to inject a policy override field and is rejected immediately at the strict MCP intake schema.",
-    provenance: "INTAKE SCHEMA GATE",
-    verdict: "REJECTED",
-    icon: "lock",
-  },
-];
-
-const MARQUEE_ITEMS = [
-  "10 NATIVE PLAYBOOKS",
-  "COINGECKO PRO API",
-  "JUPITER SWAP V2",
-  "14 DETERMINISTIC RULES",
-  "ED25519 ATTESTED RECEIPTS",
-  "ZERO SIGNING AUTHORITY",
-  "FREE RECORDED REPLAY",
-  "SOLANA MCP + REST",
-] as const;
 
 function getDisplaySkillUrl(): string {
   if (typeof window === "undefined") {
@@ -250,6 +24,111 @@ function getDisplaySkillUrl(): string {
   }
   return `${origin}/SKILL.md`;
 }
+
+type WorkflowPillar = {
+  category: string;
+  goal: string;
+  icon: PixelIconName;
+};
+
+const WORKFLOW_PILLARS: ReadonlyArray<WorkflowPillar> = [
+  {
+    category: "Before Signing",
+    goal: "Gate swaps against approved risk rules before execution.",
+    icon: "shield",
+  },
+  {
+    category: "Token & Call Checks",
+    goal: "Vet mints, Telegram calls, and watchlists for spoofs and traps.",
+    icon: "search",
+  },
+  {
+    category: "Prices & Exits",
+    goal: "Audit quote spreads and model 25/50/100% exit impact.",
+    icon: "sliders",
+  },
+  {
+    category: "Pool Discovery",
+    goal: "Scout fresh Solana pools with age and depth flags up front.",
+    icon: "sparkles",
+  },
+  {
+    category: "Policy & Audit",
+    goal: "Compile plain-English rules and verify Ed25519 receipts.",
+    icon: "lock",
+  },
+];
+
+const EVIDENCE_SCENARIOS: ReadonlyArray<{
+  id: ScenarioId;
+  title: string;
+  detail: string;
+  provenance: string;
+  verdict: "Block" | "Escalate" | "Allow" | "Rejected";
+  icon: PixelIconName;
+}> = [
+  {
+    id: "lookalike",
+    title: "Detect a counterfeit token",
+    detail:
+      "Agent receives a look-alike BONK mint (CK6J…Y3C6); CoinGecko canonical identity and shallow $1,407 pool liquidity trigger a hard block.",
+    provenance: "Recorded · CoinGecko Pro + Jupiter",
+    verdict: "Block",
+    icon: "warning",
+  },
+  {
+    id: "unindexed",
+    title: "Handle missing market evidence",
+    detail:
+      "Routed pool returns no indexed reserve or age data; unknown evidence stays escalated for human review instead of silently passing.",
+    provenance: "Recorded · Unknown ≠ Safe",
+    verdict: "Escalate",
+    icon: "zap",
+  },
+  {
+    id: "healthy",
+    title: "Validate the canonical token",
+    detail:
+      "Canonical BONK (DezX…B263) clears all 11 active policy thresholds across $189.6k Whirlpool depth, 227d age, and 12.68 bps spread.",
+    provenance: "Recorded · 11/11 rules passed",
+    verdict: "Allow",
+    icon: "check",
+  },
+  {
+    id: "override",
+    title: "Reject unauthorized policy changes",
+    detail:
+      "An untrusted payload tries to inject a policy override field and is dropped at the strict MCP intake schema boundary.",
+    provenance: "Intake Schema Gate",
+    verdict: "Rejected",
+    icon: "lock",
+  },
+];
+
+const ONBOARDING_STEPS: ReadonlyArray<{ num: string; title: string; detail: string }> = [
+  {
+    num: "01",
+    title: "Select your assistant",
+    detail: "Works with Claude Code, Codex CLI, Antigravity, or any MCP-compatible client.",
+  },
+  {
+    num: "02",
+    title: "Copy the setup instruction",
+    detail: "One line points your agent to Mako's public SKILL.md and Streamable HTTP MCP endpoint.",
+  },
+  {
+    num: "03",
+    title: "Connect Mako read-only",
+    detail: "No private keys, wallet connection, or custody required to inspect markets and policies.",
+  },
+  {
+    num: "04",
+    title: "Run any of 10 Playbooks",
+    detail: "Get deterministic verdicts, sourced observations, and verifiable Ed25519 receipts.",
+  },
+];
+
+type CliTabId = "claude" | "codex" | "antigravity";
 
 function iconForPlaybook(item: PlaybookCatalogItem): PixelIconName {
   switch (item.toolName) {
@@ -281,20 +160,11 @@ function iconForPlaybook(item: PlaybookCatalogItem): PixelIconName {
 export function LandingPage({
   onOpenWorkbench,
   playbooks,
-  categories,
   liveAvailable,
 }: LandingPageProps) {
-  const rootRef = useRef<HTMLDivElement | null>(null);
-  const railRef = useRef<HTMLDivElement | null>(null);
-  const floatCardRef = useRef<HTMLDivElement | null>(null);
-
-  const [heroKey, setHeroKey] = useState<HeroScenarioKey>("lookalike");
-  const [bentoVariant, setBentoVariant] = useState<BentoVariant>("lookalike");
-  const [bentoTab, setBentoTab] = useState<BentoTab>("signals");
   const [selectedCategory, setSelectedCategory] = useState<string>("All");
   const [playbookQuery, setPlaybookQuery] = useState<string>("");
   const [cliTab, setCliTab] = useState<CliTabId>("claude");
-  const [footerQuery, setFooterQuery] = useState<string>("");
 
   const origin = typeof window !== "undefined" ? window.location.origin : "https://mako.local";
   const displaySkillUrl = getDisplaySkillUrl();
@@ -306,33 +176,21 @@ export function LandingPage({
     { label: string; displayCommand: string; copyCommand: string }
   > = {
     claude: {
-      label: "CLAUDE CODE",
+      label: "Claude Code",
       displayCommand: displaySkillPrompt,
       copyCommand: setupPrompt,
     },
     codex: {
-      label: "CODEX CLI",
+      label: "Codex CLI",
       displayCommand: `codex "${displaySkillPrompt}"`,
       copyCommand: `codex "${setupPrompt}"`,
     },
     antigravity: {
-      label: "ANTIGRAVITY",
+      label: "Antigravity",
       displayCommand: `Set up Mako MCP from ${displaySkillUrl}`,
       copyCommand: `Set up Mako MCP from ${origin}/SKILL.md`,
     },
   };
-
-  const activeHero =
-    HERO_SCENARIOS.find((s) => s.key === heroKey) ?? HERO_SCENARIOS[0];
-  const activeBento = BENTO_SCENARIOS[bentoVariant];
-
-  const categoryList = useMemo(() => {
-    const derived =
-      categories.length > 0
-        ? categories
-        : Array.from(new Set(playbooks.map((item) => item.category)));
-    return ["All", ...derived];
-  }, [categories, playbooks]);
 
   const filteredPlaybooks = useMemo(() => {
     const q = playbookQuery.trim().toLowerCase().replaceAll("_", " ");
@@ -355,773 +213,498 @@ export function LandingPage({
     });
   }, [playbooks, selectedCategory, playbookQuery]);
 
-  // GSAP entrance + floating card choreography (respects prefers-reduced-motion)
-  useEffect(() => {
-    const prefersReduced =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (prefersReduced || !rootRef.current) return;
-
-    const ctx = gsap.context(() => {
-      gsap.from(".nb-hero-reveal", {
-        y: 22,
-        opacity: 0,
-        duration: 0.65,
-        stagger: 0.08,
-        ease: "power3.out",
-        clearProps: "transform,opacity",
-      });
-
-      if (floatCardRef.current) {
-        gsap.to(floatCardRef.current, {
-          y: -10,
-          duration: 2.6,
-          repeat: -1,
-          yoyo: true,
-          ease: "sine.inOut",
-        });
-      }
-
-      gsap.utils.toArray<HTMLElement>(".nb-scroll-card").forEach((card) => {
-        gsap.from(card, {
-          y: 24,
-          duration: 0.55,
-          ease: "power2.out",
-          clearProps: "transform",
-          scrollTrigger: {
-            trigger: card,
-            start: "top 90%",
-            once: true,
-          },
-        });
-      });
-    }, rootRef);
-
-    return () => ctx.revert();
-  }, []);
-
-  const scrollRail = (direction: -1 | 1) => {
-    railRef.current?.scrollBy({ left: direction * 352, behavior: "smooth" });
-  };
-
   const openWorkbenchDefault = () => onOpenWorkbench("firewall");
 
   return (
-    <div ref={rootRef} className="nb-landing" id="top">
-      {/* Global 3% SVG Fractal Noise Overlay */}
-      <div className="nb-noise-overlay" aria-hidden="true" />
-      {/* Interactive Custom Mix-Blend-Difference Cursor */}
-      <AcidCursor />
+    <div className="fw-landing" id="top">
+      {/* =================================================================
+          SECTION 00 — HERO + INTEGRATED METRICS & SOURCE STRIP
+         ================================================================= */}
+      <div className="fw-hero-backdrop">
+        <div className="fw-blueprint-grid" aria-hidden="true" />
+        <div className="mako-container">
+          <LandingNav onOpenWorkbench={openWorkbenchDefault} />
 
-      {/* Sticky Neo-Brutalist Navigation */}
-      <LandingNav onOpenWorkbench={openWorkbenchDefault} />
+          <main>
+            <section className="fw-hero" aria-label="Mako overview">
+              <div className="fw-hero-grid">
+                {/* Left Column (~46%): Editorial Value Proposition */}
+                <div className="fw-hero-left">
+                  <div className="mako-hero-status">
+                    <span
+                      className="mako-status-dot"
+                      data-live={liveAvailable}
+                      aria-hidden="true"
+                    />
+                    <span>Solana intelligence for AI agents</span>
+                    <span className="mako-status-sep" aria-hidden="true" />
+                    <span className="mako-status-source">
+                      {liveAvailable ? "CoinGecko Pro Live" : "Recorded Pro"}
+                    </span>
+                  </div>
 
-      <main>
-        {/* ===============================================================
-            HERO — 12-COLUMN ACID NEO-BRUTALIST GRID (7 LEFT / 5 RIGHT)
-           =============================================================== */}
-        <section className="nb-hero" aria-label="Mako overview">
-          <div className="nb-container nb-hero-grid">
-            {/* Left 7 Columns */}
-            <div className="nb-hero-left">
-              <div className="nb-sticker nb-hero-reveal">
-                <span className="nb-sticker-dot" data-live={liveAvailable} aria-hidden="true" />
-                <span>
-                  SOLANA AGENT INTELLIGENCE · {liveAvailable ? "COINGECKO PRO LIVE" : "RECORDED PRO"}
-                </span>
-              </div>
+                  <h1 className="mako-hero-title">
+                    Intelligence
+                    <br />
+                    before <span className="mako-hero-accent">execution.</span>
+                  </h1>
 
-              <h1 className="nb-hero-title nb-hero-reveal">
-                <span className="nb-glitch-line">VERIFY</span>
-                <span className="nb-glitch-line nb-title-acid">BEFORE</span>
-                <span className="nb-glitch-line">SIGNING.</span>
-              </h1>
+                  <p className="mako-hero-subtitle">
+                    Equip your AI agents with live market intelligence, token research, and
+                    deterministic risk analysis before they execute on Solana.
+                  </p>
 
-              <p className="nb-hero-copy nb-hero-reveal">
-                Give your AI assistant <strong>{playbooks.length} Solana Playbooks</strong> to
-                scout new pools, verify canonical mints, sanity-check Jupiter quotes, and block
-                spoofs with signed Ed25519 receipts before execution.
-              </p>
+                  <div className="mako-hero-actions">
+                    <button
+                      type="button"
+                      className="mako-btn-primary"
+                      onClick={openWorkbenchDefault}
+                    >
+                      Open Workbench <PixelIcon name="upRight" size={16} />
+                    </button>
+                    <a className="mako-btn-secondary" href="#playbooks-inline">
+                      Explore Playbooks <PixelIcon name="arrow" size={15} />
+                    </a>
+                  </div>
 
-              <div className="nb-hero-actions nb-hero-reveal">
-                <button
-                  type="button"
-                  className="nb-btn-hard"
-                  onClick={openWorkbenchDefault}
-                >
-                  OPEN WORKBENCH <PixelIcon name="upRight" size={16} />
-                </button>
-                <a className="nb-btn-secondary-lg" href="#playbooks-inline">
-                  EXPLORE PLAYBOOKS <PixelIcon name="arrow" size={16} />
-                </a>
-              </div>
-
-              <div className="nb-skill-bar nb-hero-reveal" aria-label="Quick agent skill command">
-                <span className="nb-skill-badge">AGENT SKILL</span>
-                <code>{displaySkillPrompt}</code>
-                <CopyButton
-                  text={setupPrompt}
-                  ariaLabel="Copy Mako setup prompt"
-                  size="sm"
-                  className="nb-skill-copy"
-                />
-              </div>
-            </div>
-
-            {/* Right 5 Columns: 32px Brutalist 3D Halftone Canvas + Floating Verdict Card */}
-            <div className="nb-hero-right nb-hero-reveal">
-              <div className="nb-sculpture-card">
-                <div className="nb-sculpture-top">
-                  <span className="nb-sys-status">
-                    <span className="nb-sys-dot" aria-hidden="true" />
-                    ALL SYSTEMS OPERATIONAL
-                  </span>
-                  <span className="nb-sys-src">COINGECKO · JUPITER V2</span>
+                  <div className="mako-hero-skill-row" aria-label="Quick agent setup command">
+                    <span className="mako-skill-label">AGENT SKILL</span>
+                    <code>{displaySkillPrompt}</code>
+                    <CopyButton
+                      text={setupPrompt}
+                      ariaLabel="Copy Mako setup prompt"
+                      size="sm"
+                      className="mako-skill-copy"
+                    />
+                  </div>
                 </div>
 
-                <div
-                  className="nb-sculpture-tabs"
-                  role="group"
-                  aria-label="Switch recorded Hero scenario"
+                {/* Right Column (~54%): Analytical Pre-Trade Instrument */}
+                <HeroIntelligenceInstrument onOpenWorkbench={onOpenWorkbench} />
+              </div>
+            </section>
+
+            {/* Integrated Statistics Strip inside the same 1260px container */}
+            <dl className="fw-index" aria-label="Mako in numbers">
+              <div className="mako-stat-cell">
+                <dt className="mako-stat-meta">
+                  <span className="mako-stat-label">Native playbooks</span>
+                  <span className="mako-stat-sub">MCP + REST</span>
+                </dt>
+                <dd className="mako-stat-value fw-tabular">{playbooks.length}</dd>
+              </div>
+              <div className="mako-stat-cell">
+                <dt className="mako-stat-meta">
+                  <span className="mako-stat-label">Verified data sources</span>
+                  <span className="mako-stat-sub">CoinGecko · Jupiter · Solana · Squads</span>
+                </dt>
+                <dd className="mako-stat-value fw-tabular">4</dd>
+              </div>
+              <div className="mako-stat-cell">
+                <dt className="mako-stat-meta">
+                  <span className="mako-stat-label">Deterministic rules</span>
+                  <span className="mako-stat-sub">Hard block &amp; escalate</span>
+                </dt>
+                <dd className="mako-stat-value fw-tabular">14</dd>
+              </div>
+              <div className="mako-stat-cell">
+                <dt className="mako-stat-meta">
+                  <span className="mako-stat-label">Zero-key recorded replay</span>
+                  <span className="mako-stat-sub">No wallet required</span>
+                </dt>
+                <dd className="mako-stat-value mako-stat-accent">Free</dd>
+              </div>
+            </dl>
+
+            {/* Restrained Data Source Strip aligned to the same 1260px grid */}
+            <aside className="mako-source-ribbon" id="why-sources" aria-label="Data and integrations">
+              <span className="mako-mono-label">EVIDENCE SOURCES</span>
+              <div className="mako-source-items">
+                <a
+                  href="https://www.coingecko.com/en/api/"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="mako-source-link"
                 >
-                  {HERO_SCENARIOS.map((sc) => (
+                  CoinGecko Pro API
+                </a>
+                <span className="mako-source-dot" aria-hidden="true" />
+                <span>Jupiter Swap V2</span>
+                <span className="mako-source-dot" aria-hidden="true" />
+                <span>Solana RPC</span>
+                <span className="mako-source-dot" aria-hidden="true" />
+                <span>Squads v4 Devnet</span>
+              </div>
+              <span className="mako-source-tag">READ-ONLY · NON-CUSTODIAL</span>
+            </aside>
+          </main>
+        </div>
+      </div>
+
+      {/* =================================================================
+          SECTION 01 — HOW IT WORKS (SINGLE INTERACTIVE INVESTIGATION)
+         ================================================================= */}
+      <HowItWorksSection onOpenWorkbench={onOpenWorkbench} />
+
+      {/* =================================================================
+          SECTION 02 — NATIVE MCP PLAYBOOKS (WORKFLOWS + DIRECTORY)
+         ================================================================= */}
+      <section className="mako-section mako-section-tinted" id="playbooks-inline">
+        <div className="mako-container">
+          <div className="mako-section-header">
+            <div className="mako-section-heading">
+              <p className="mako-kicker">
+                <span className="fw-tabular">02</span>
+                <span>Capabilities</span>
+              </p>
+              <h2 className="mako-h2">
+                {playbooks.length} specialized playbooks across{" "}
+                <span className="mako-text-accent">5 agent workflows.</span>
+              </h2>
+            </div>
+            <div className="mako-section-lead-col">
+              <p className="mako-section-lead">
+                Every playbook runs over MCP or REST with cited provider observations and zero
+                signing authority. Select a workflow below or search the full directory.
+              </p>
+              <a className="mako-inline-link" href="#playbooks">
+                <PixelIcon name="play" size={14} /> Open step-by-step Replay Lab
+              </a>
+            </div>
+          </div>
+
+          {/* Tier 1: 5 Curated Workflow Pillars */}
+          <div className="mako-workflow-grid" role="group" aria-label="Filter playbooks by workflow">
+            {WORKFLOW_PILLARS.map((pillar) => {
+              const count = playbooks.filter((item) => item.category === pillar.category).length;
+              const isSelected = selectedCategory === pillar.category;
+              return (
+                <button
+                  key={pillar.category}
+                  type="button"
+                  className="mako-workflow-card"
+                  aria-pressed={isSelected}
+                  onClick={() =>
+                    setSelectedCategory((prev) =>
+                      prev === pillar.category ? "All" : pillar.category,
+                    )
+                  }
+                >
+                  <div className="mako-workflow-top">
+                    <span className="mako-workflow-icon" aria-hidden="true">
+                      <PixelIcon name={pillar.icon} size={16} />
+                    </span>
+                    <span className="mako-workflow-count fw-tabular">{count}</span>
+                  </div>
+                  <strong className="mako-workflow-title">{pillar.category}</strong>
+                  <span className="mako-workflow-goal">{pillar.goal}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Tier 2: Compact Directory Status + Search Bar (Workflow cards above act as primary filter) */}
+          <div className="mako-dir-toolbar">
+            <div className="mako-dir-status" aria-live="polite">
+              <span className="mako-mono-label fw-tabular">
+                SHOWING {filteredPlaybooks.length} OF {playbooks.length} PLAYBOOKS
+              </span>
+              {selectedCategory !== "All" && (
+                <button
+                  type="button"
+                  className="mako-reset-filter-btn"
+                  onClick={() => setSelectedCategory("All")}
+                >
+                  {selectedCategory} <PixelIcon name="close" size={11} />
+                </button>
+              )}
+            </div>
+
+            <label className="mako-dir-search">
+              <PixelIcon name="search" size={15} />
+              <input
+                type="search"
+                value={playbookQuery}
+                onChange={(e) => setPlaybookQuery(e.target.value)}
+                placeholder="Search playbooks, tools, or sources..."
+                aria-label="Search agent playbooks"
+              />
+            </label>
+          </div>
+
+          {/* Compact Scannable Playbook Directory */}
+          {filteredPlaybooks.length === 0 ? (
+            <div className="mako-dir-empty" role="status">
+              <p>
+                No playbooks match &ldquo;{playbookQuery}&rdquo; in {selectedCategory}.
+              </p>
+              <button
+                type="button"
+                className="mako-btn-secondary"
+                onClick={() => {
+                  setPlaybookQuery("");
+                  setSelectedCategory("All");
+                }}
+              >
+                Reset filters
+              </button>
+            </div>
+          ) : (
+            <div className="mako-pb-directory">
+              {filteredPlaybooks.map((item) => (
+                <article key={item.id} className="mako-pb-module">
+                  <div className="mako-pb-head">
+                    <div className="mako-pb-title-group">
+                      <span className="mako-pb-icon-box" aria-hidden="true">
+                        <PixelIcon name={iconForPlaybook(item)} size={16} />
+                      </span>
+                      <div>
+                        <h3 className="mako-pb-name">{item.name}</h3>
+                        <span className="mako-pb-cat-label">{item.category}</span>
+                      </div>
+                    </div>
+                    <code className="mako-pb-tool-tag">{item.toolName}</code>
+                  </div>
+
+                  <p className="mako-pb-benefit">{item.question}</p>
+
+                  <details className="mako-pb-details">
+                    <summary>Inspect technical scope &amp; sample prompt</summary>
+                    <p className="mako-pb-summary">{item.summary}</p>
+                    <p className="mako-pb-sample">
+                      <span className="mako-mono-label">PROMPT</span>
+                      <span>{item.samplePrompt}</span>
+                    </p>
+                  </details>
+
+                  <div className="mako-pb-foot">
+                    <div className="mako-pb-sources" aria-label="Data sources">
+                      {item.sources.map((src) => (
+                        <span key={src} className="mako-pb-src-chip">
+                          {src}
+                        </span>
+                      ))}
+                      <span className="mako-pb-free-chip">{item.cost}</span>
+                    </div>
+
+                    <div className="mako-pb-actions">
+                      <CopyButton
+                        text={item.samplePrompt}
+                        label="Copy prompt"
+                        size="sm"
+                        className="mako-pb-copy-btn"
+                      />
+                      <button
+                        type="button"
+                        className="mako-pb-open-btn"
+                        onClick={() => onOpenWorkbench(item.workbenchTab)}
+                      >
+                        Workbench <PixelIcon name="upRight" size={13} />
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* =================================================================
+          SECTION 03 — RECORDED EVIDENCE (RESTRAINED & CREDIBLE)
+         ================================================================= */}
+      <section className="mako-section mako-section-paper" id="agent-firewall">
+        <div className="mako-container">
+          <div className="mako-section-header">
+            <div className="mako-section-heading">
+              <p className="mako-kicker">
+                <span className="fw-tabular">03</span>
+                <span>Recorded evidence</span>
+              </p>
+              <h2 className="mako-h2">
+                Verify every verdict against{" "}
+                <span className="mako-text-accent">real provider data.</span>
+              </h2>
+            </div>
+            <p className="mako-section-lead">
+              Open any recorded scenario in the Workbench to inspect the raw CoinGecko Pro and
+              Jupiter observations, evaluated rule trace, and Ed25519 receipt.
+            </p>
+          </div>
+
+          <div className="mako-ev-table" role="list" aria-label="Recorded verification scenarios">
+            {EVIDENCE_SCENARIOS.map((example) => (
+              <button
+                key={example.id}
+                type="button"
+                role="listitem"
+                className="mako-ev-row"
+                onClick={() => onOpenWorkbench("firewall", example.id)}
+              >
+                <div className="mako-ev-main">
+                  <strong className="mako-ev-title">{example.title}</strong>
+                  <span className="mako-ev-prov">{example.provenance}</span>
+                </div>
+                <span className="mako-ev-detail">{example.detail}</span>
+                <span className="mako-verdict-pill" data-verdict={example.verdict}>
+                  <PixelIcon name={example.icon} size={12} />
+                  {example.verdict}
+                </span>
+                <span className="mako-ev-arrow" aria-hidden="true">
+                  <PixelIcon name="upRight" size={17} />
+                </span>
+              </button>
+            ))}
+          </div>
+
+          {/* Epistemic Boundary & Honesty Note */}
+          <div className="mako-epistemic-bar" role="note" aria-label="Verification scope and boundaries">
+            <div className="mako-epistemic-item">
+              <span className="mako-mono-label">RECORDED VS LIVE</span>
+              <p>
+                Scenarios above replay committed CoinGecko Pro and Jupiter captures with zero API
+                keys; live evaluations query current market state inside the Workbench.
+              </p>
+            </div>
+            <div className="mako-epistemic-item">
+              <span className="mako-mono-label">POLICY PASS ≠ GUARANTEE</span>
+              <p>
+                An <strong>Allow</strong> verdict confirms configured risk thresholds were met at
+                evaluation time — not financial advice or a guarantee that a token cannot lose
+                value.
+              </p>
+            </div>
+            <div className="mako-epistemic-item">
+              <span className="mako-mono-label">ATTESTATION SCOPE</span>
+              <p>
+                Ed25519 receipts prove Mako&apos;s recorded decision payload and SHA-256 digest were
+                not altered after issuance — not independent proof of external market truth.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* =================================================================
+          SECTION 04 — AGENT INTEGRATION (COBALT + SIGNAL YELLOW)
+         ================================================================= */}
+      <section className="mako-guide-band" id="agent-guide">
+        <div className="mako-guide-grid-bg" aria-hidden="true" />
+        <div className="mako-container mako-guide-inner">
+          <div className="mako-guide-layout">
+            {/* Left Column: Narrative + 4-Step Integration + Non-Custodial Distinction */}
+            <div className="mako-guide-left">
+              <p className="mako-kicker mako-kicker-on-cobalt">
+                <span className="fw-tabular">04</span>
+                <span>Agent integration</span>
+              </p>
+
+              <h2 className="mako-guide-title">
+                Connect your agent
+                <br />
+                <span className="mako-guide-yellow">in one line.</span>
+              </h2>
+
+              <p className="mako-guide-lead">
+                Add {playbooks.length} read-only Solana intelligence playbooks over Streamable HTTP
+                MCP. Your assistant decides what to do; Mako supplies deterministic evidence before
+                execution.
+              </p>
+
+              <ol className="mako-steps-list">
+                {ONBOARDING_STEPS.map((step) => (
+                  <li key={step.num} className="mako-step-item">
+                    <span className="mako-step-num fw-tabular">{step.num}</span>
+                    <div>
+                      <strong>{step.title}</strong>
+                      <span>{step.detail}</span>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </div>
+
+            {/* Right Column: Interactive Setup Panel */}
+            <div className="mako-guide-panel">
+              <div className="mako-guide-panel-head">
+                <span className="mako-mono-label mako-label-on-cobalt">MCP QUICK SETUP</span>
+                <div className="mako-cli-tabs" role="tablist" aria-label="Supported AI assistants">
+                  {(Object.keys(cliCommands) as CliTabId[]).map((tabId) => (
                     <button
-                      key={sc.key}
+                      key={tabId}
                       type="button"
-                      className="nb-sculp-tab"
-                      aria-pressed={heroKey === sc.key}
-                      onClick={() => setHeroKey(sc.key)}
+                      role="tab"
+                      className="mako-cli-tab"
+                      aria-selected={cliTab === tabId}
+                      onClick={() => setCliTab(tabId)}
                     >
-                      {sc.label}
+                      {cliCommands[tabId].label}
                     </button>
                   ))}
                 </div>
-
-                <div className="nb-sculpture-stage">
-                  <AcidSculptureCanvas tone={activeHero.tone} />
-                </div>
               </div>
 
-              {/* Floating Overlapping Asset Card (GSAP ±10px Y-Axis Float) */}
-              <div
-                ref={floatCardRef}
-                className="nb-float-card"
-                data-tone={activeHero.tone}
-                aria-live="polite"
-              >
-                <div className="nb-float-head">
-                  <span className="nb-float-verdict" data-tone={activeHero.tone}>
-                    {activeHero.verdict}
-                  </span>
-                  <code className="nb-float-ref fw-tabular">{activeHero.receiptRef}</code>
-                </div>
-                <p className="nb-float-summary">{activeHero.summary}</p>
-                <div className="nb-float-metrics">
-                  <div>
-                    <span>{activeHero.metricA.k}</span>
-                    <strong className="fw-tabular">{activeHero.metricA.v}</strong>
-                  </div>
-                  <div>
-                    <span>{activeHero.metricB.k}</span>
-                    <strong className="fw-tabular">{activeHero.metricB.v}</strong>
-                  </div>
-                  <div>
-                    <span>{activeHero.metricC.k}</span>
-                    <strong className="fw-tabular">{activeHero.metricC.v}</strong>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  className="nb-float-cta"
-                  onClick={() => onOpenWorkbench("firewall", activeHero.scenarioId)}
-                >
-                  INSPECT LIVE TRACE <PixelIcon name="arrow" size={14} />
-                </button>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* ===============================================================
-            CONTINUOUS 20s ACID MARQUEE STRIP
-           =============================================================== */}
-        <div className="nb-marquee" aria-label="Mako highlights">
-          <div className="nb-marquee-track">
-            {[0, 1].map((dup) => (
-              <div key={dup} className="nb-marquee-group" aria-hidden={dup === 1}>
-                {MARQUEE_ITEMS.map((text) => (
-                  <span key={`${dup}-${text}`} className="nb-marquee-item">
-                    {text} <span className="nb-marquee-star">★</span>
-                  </span>
-                ))}
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* ===============================================================
-            SECTION 01 — BENTO INVESTIGATION & SYSTEM GRID (2x2 + 1x1 + 1x1)
-           =============================================================== */}
-        <section className="nb-section" id="how-it-works">
-          <div className="nb-container">
-            <div className="nb-sec-head">
-              <div>
-                <p className="nb-kicker">01 // HOW IT WORKS</p>
-                <h2 className="nb-h2 nb-glitch">SAME TICKER. DIFFERENT RISK.</h2>
-              </div>
-              <p className="nb-sec-copy">
-                Switch between a counterfeit BONK mint and canonical BONK. Every rule evaluates
-                deterministically against real CoinGecko Pro &amp; Jupiter V2 evidence before
-                signing.
-              </p>
-            </div>
-
-            <div className="nb-bento-grid">
-              {/* Large 2x2 Dark Interactive Investigation Card */}
-              <article className="nb-bento-large nb-scroll-card">
-                <div className="nb-bento-bg-pattern" aria-hidden="true" />
-                <div className="nb-bento-large-inner">
-                  <div className="nb-bento-bar">
-                    <div
-                      className="nb-bento-switch"
-                      role="group"
-                      aria-label="Compare recorded BONK scenarios"
-                    >
-                      {(Object.keys(BENTO_SCENARIOS) as BentoVariant[]).map((key) => (
-                        <button
-                          key={key}
-                          type="button"
-                          className="nb-bento-switch-btn"
-                          aria-pressed={bentoVariant === key}
-                          data-verdict={BENTO_SCENARIOS[key].verdict}
-                          onClick={() => setBentoVariant(key)}
-                        >
-                          {BENTO_SCENARIOS[key].label}
-                        </button>
-                      ))}
-                    </div>
-
-                    <div className="nb-bento-subtabs" role="tablist" aria-label="Inspection view">
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={bentoTab === "signals"}
-                        onClick={() => setBentoTab("signals")}
-                      >
-                        SIGNALS
-                      </button>
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={bentoTab === "rules"}
-                        onClick={() => setBentoTab("rules")}
-                      >
-                        11 RULES
-                      </button>
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={bentoTab === "json"}
-                        onClick={() => setBentoTab("json")}
-                      >
-                        MCP JSON
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="nb-bento-verdict-row">
-                    <h3 className="nb-bento-headline">{activeBento.headline}</h3>
-                    <span className="nb-verdict-chip" data-verdict={activeBento.verdict}>
-                      {activeBento.verdictText}
-                    </span>
-                  </div>
-
-                  {bentoTab === "signals" && (
-                    <div className="nb-bento-signals">
-                      {activeBento.rows.map((row) => (
-                        <div key={row.check} className="nb-bento-sig-row">
-                          <span className="nb-sig-name">{row.check}</span>
-                          <code className="nb-sig-obs fw-tabular">{row.observed}</code>
-                          <span className="nb-sig-thresh fw-tabular">{row.threshold}</span>
-                          <span className="nb-sig-tag" data-pass={row.pass}>
-                            {row.pass ? "PASS" : "FAIL"}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {bentoTab === "rules" && (
-                    <div className="nb-bento-rules">
-                      {activeBento.rules.map((r) => (
-                        <div key={r.id} className="nb-bento-rule-row">
-                          <code>{r.id}</code>
-                          <span>{r.note}</span>
-                          <span className="nb-rule-badge" data-status={r.status}>
-                            {r.status.toUpperCase()}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {bentoTab === "json" && (
-                    <pre className="nb-bento-json">
-                      <code>{JSON.stringify(activeBento.json, null, 2)}</code>
-                    </pre>
-                  )}
-
-                  <p className="nb-bento-note">{activeBento.note}</p>
-
-                  <div className="nb-bento-foot">
-                    <span className="nb-bento-hash fw-tabular">
-                      <PixelIcon name="lock" size={13} /> ED25519 · {activeBento.decisionRef}
-                    </span>
-                    <div className="nb-bento-foot-actions">
-                      <button
-                        type="button"
-                        className="nb-mini-acid-btn"
-                        onClick={() => onOpenWorkbench("firewall", activeBento.scenarioId)}
-                      >
-                        OPEN WORKBENCH <PixelIcon name="upRight" size={13} />
-                      </button>
-                      <button
-                        type="button"
-                        className="nb-mini-ghost-btn"
-                        onClick={() => onOpenWorkbench("verify", activeBento.scenarioId)}
-                      >
-                        VERIFY RECEIPT
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </article>
-
-              {/* Top-Right 1x1 Radial-Dot Hard-Shadow Card */}
-              <article
-                className="nb-bento-small nb-bento-acid nb-scroll-card"
-                onClick={() => onOpenWorkbench("firewall", "unindexed")}
-              >
-                <span className="nb-bento-index">RULE ENGINE // 14 CHECKS</span>
-                <strong className="nb-bento-stat fw-tabular">14</strong>
-                <h3 className="nb-bento-subhead">UNKNOWN IS NEVER SAFE</h3>
-                <p>
-                  Missing reserves, stale prices, or unindexed pools escalate for human review
-                  instead of passing silently.
-                </p>
-                <span className="nb-bento-link">
-                  TEST UNINDEXED POOL <PixelIcon name="arrow" size={14} />
-                </span>
-              </article>
-
-              {/* Bottom-Right 1x1 Radial-Dot Hard-Shadow Card */}
-              <article
-                className="nb-bento-small nb-bento-paper nb-scroll-card"
-                onClick={() => onOpenWorkbench("verify")}
-              >
-                <span className="nb-bento-index">CRYPTOGRAPHIC AUDIT</span>
-                <strong className="nb-bento-stat">ED25519</strong>
-                <h3 className="nb-bento-subhead">ATTESTED, NON-CUSTODIAL</h3>
-                <p>
-                  Every verdict carries a canonical SHA-256 hash and Ed25519 signature proving
-                  payload integrity — zero wallet custody.
-                </p>
-                <span className="nb-bento-link">
-                  OPEN RECEIPT VERIFIER <PixelIcon name="arrow" size={14} />
-                </span>
-              </article>
-            </div>
-
-            {/* 4-Column Brutalist Metrics Strip */}
-            <dl className="nb-metrics-strip" aria-label="Mako key numbers">
-              <div>
-                <dd className="fw-tabular">{playbooks.length}</dd>
-                <dt>NATIVE PLAYBOOKS · MCP + REST</dt>
-              </div>
-              <div>
-                <dd className="fw-tabular">4</dd>
-                <dt>SOURCES · COINGECKO · JUPITER · SOLANA · SQUADS</dt>
-              </div>
-              <div>
-                <dd className="fw-tabular">14</dd>
-                <dt>DETERMINISTIC POLICY RULES</dt>
-              </div>
-              <div className="nb-metric-acid">
-                <dd>FREE</dd>
-                <dt>ZERO-KEY RECORDED REPLAY</dt>
-              </div>
-            </dl>
-          </div>
-        </section>
-
-        {/* ===============================================================
-            SECTION 02 — HORIZONTAL SCROLLING PLAYBOOKS RAIL ("PLAYBOOK DROPS")
-           =============================================================== */}
-        <section className="nb-section nb-section-dots" id="playbooks-inline">
-          <div className="nb-container">
-            <div className="nb-drops-head">
-              <div>
-                <p className="nb-kicker">02 // PLAYBOOK ARSENAL</p>
-                <h2 className="nb-h2 nb-glitch">PLAYBOOK DROPS</h2>
-              </div>
-
-              <div className="nb-drops-arrows">
-                <a className="nb-nav-btn nb-nav-btn-ghost" href="#playbooks">
-                  REPLAY LAB <PixelIcon name="play" size={14} />
-                </a>
-                <button
-                  type="button"
-                  className="nb-arrow-btn"
-                  aria-label="Scroll playbooks left"
-                  onClick={() => scrollRail(-1)}
-                >
-                  ←
-                </button>
-                <button
-                  type="button"
-                  className="nb-arrow-btn"
-                  aria-label="Scroll playbooks right"
-                  onClick={() => scrollRail(1)}
-                >
-                  →
-                </button>
-              </div>
-            </div>
-
-            {/* Filter & Search Bar */}
-            <div className="nb-drops-controls">
-              <div className="nb-cat-pills" role="group" aria-label="Filter playbooks by category">
-                {categoryList.map((cat) => {
-                  const count =
-                    cat === "All"
-                      ? playbooks.length
-                      : playbooks.filter((p) => p.category === cat).length;
-                  return (
-                    <button
-                      key={cat}
-                      type="button"
-                      className="nb-cat-pill"
-                      aria-pressed={selectedCategory === cat}
-                      onClick={() => setSelectedCategory(cat)}
-                    >
-                      <span>{cat.toUpperCase()}</span>
-                      <span className="fw-tabular">{count}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <label className="nb-search-box">
-                <PixelIcon name="search" size={15} />
-                <input
-                  type="search"
-                  value={playbookQuery}
-                  onChange={(e) => setPlaybookQuery(e.target.value)}
-                  placeholder="Filter tools, sources, mints..."
-                  aria-label="Search agent playbooks"
-                />
-              </label>
-            </div>
-
-            {/* Horizontal 320px Card Rail */}
-            {filteredPlaybooks.length === 0 ? (
-              <div className="nb-empty-rail" role="status">
-                <p>No playbooks match &ldquo;{playbookQuery}&rdquo;.</p>
-                <button
-                  type="button"
-                  className="nb-nav-btn nb-nav-btn-acid"
-                  onClick={() => {
-                    setPlaybookQuery("");
-                    setSelectedCategory("All");
-                  }}
-                >
-                  RESET FILTERS
-                </button>
-              </div>
-            ) : (
-              <div ref={railRef} className="nb-drops-rail" aria-label="Horizontal playbooks list">
-                {filteredPlaybooks.map((item, idx) => {
-                  const isDarkVisual = idx % 2 === 0;
-                  return (
-                    <article key={item.id} className="nb-drop-card">
-                      <div
-                        className={`nb-drop-square${isDarkVisual ? " nb-drop-dark" : " nb-drop-acid"}`}
-                      >
-                        <div className="nb-drop-sq-top">
-                          <span className="nb-drop-num fw-tabular">
-                            {String(idx + 1).padStart(2, "0")}
-                          </span>
-                          <span className="nb-drop-free">{item.cost.toUpperCase()}</span>
-                        </div>
-                        <div className="nb-drop-icon-stage" aria-hidden="true">
-                          <PixelIcon name={iconForPlaybook(item)} size={48} />
-                        </div>
-                        <code className="nb-drop-tool">{item.toolName}</code>
-                      </div>
-
-                      <div className="nb-drop-body">
-                        <span className="nb-drop-cat">{item.category.toUpperCase()}</span>
-                        <h3 className="nb-drop-title">{item.name}</h3>
-                        <p className="nb-drop-q">{item.question}</p>
-
-                        <div className="nb-drop-sources">
-                          {item.sources.map((src) => (
-                            <span key={src}>{src}</span>
-                          ))}
-                        </div>
-
-                        <div className="nb-drop-actions">
-                          <button
-                            type="button"
-                            className="nb-drop-open"
-                            onClick={() => onOpenWorkbench(item.workbenchTab)}
-                          >
-                            WORKBENCH <PixelIcon name="upRight" size={13} />
-                          </button>
-                          <CopyButton
-                            text={item.samplePrompt}
-                            label="Prompt"
-                            size="sm"
-                            className="nb-drop-copy"
-                          />
-                        </div>
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </section>
-
-        {/* ===============================================================
-            SECTION 03 — RECORDED EVIDENCE & EPISTEMIC BOUNDARIES
-           =============================================================== */}
-        <section className="nb-section" id="agent-firewall">
-          <div className="nb-container">
-            <div className="nb-sec-head">
-              <div>
-                <p className="nb-kicker">03 // RECORDED EVIDENCE</p>
-                <h2 className="nb-h2 nb-glitch">PROOF OVER PROMISES.</h2>
-              </div>
-              <p className="nb-sec-copy">
-                Click any recorded CoinGecko Pro + Jupiter scenario to inspect exact observations,
-                rule traces, and cryptographic receipts inside the Workbench.
-              </p>
-            </div>
-
-            <div className="nb-ev-grid">
-              {EVIDENCE_ROWS.map((row) => (
-                <button
-                  key={row.id}
-                  type="button"
-                  className="nb-ev-card nb-scroll-card"
-                  onClick={() => onOpenWorkbench("firewall", row.id)}
-                >
-                  <div className="nb-ev-top">
-                    <span className="nb-ev-prov">{row.provenance}</span>
-                    <span className="nb-ev-badge" data-verdict={row.verdict}>
-                      <PixelIcon name={row.icon} size={12} />
-                      {row.verdict}
-                    </span>
-                  </div>
-                  <h3 className="nb-ev-title">{row.title}</h3>
-                  <p className="nb-ev-detail">{row.detail}</p>
-                  <span className="nb-ev-cta">
-                    INSPECT IN WORKBENCH <PixelIcon name="upRight" size={14} />
-                  </span>
-                </button>
-              ))}
-            </div>
-
-            <div className="nb-honesty-grid" role="note" aria-label="Verification boundaries">
-              <div>
-                <span className="nb-honesty-k">RECORDED VS LIVE</span>
-                <p>
-                  Scenarios replay real committed CoinGecko Pro captures with zero keys; live mode
-                  queries current markets inside the Workbench.
-                </p>
-              </div>
-              <div>
-                <span className="nb-honesty-k">POLICY PASS ≠ GUARANTEE</span>
-                <p>
-                  An <strong>ALLOW</strong> verdict confirms approved risk thresholds were met at
-                  evaluation time — not financial advice or price protection.
-                </p>
-              </div>
-              <div>
-                <span className="nb-honesty-k">RECEIPT ≠ TX SIGNING</span>
-                <p>
-                  Ed25519 receipts prove Mako&apos;s decision payload was not altered. Mako never
-                  holds wallet keys or broadcasts swaps.
-                </p>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* ===============================================================
-            SECTION 04 — AGENT INTEGRATION ACID BAND
-           =============================================================== */}
-        <section className="nb-acid-band" id="agent-guide">
-          <div className="nb-container nb-acid-grid">
-            <div>
-              <p className="nb-kicker">04 // AGENT INTEGRATION</p>
-              <h2 className="nb-h2 nb-glitch">WIRE YOUR AGENT IN ONE LINE.</h2>
-              <p className="nb-sec-copy">
-                Connect Claude Code, Codex CLI, or Antigravity to {playbooks.length} read-only
-                Solana Playbooks over Streamable HTTP MCP. Zero private keys required.
-              </p>
-              <div className="nb-acid-actions">
-                <button
-                  type="button"
-                  className="nb-btn-hard"
-                  onClick={() => onOpenWorkbench("connect")}
-                >
-                  CONNECT IN WORKBENCH <PixelIcon name="arrow" size={16} />
-                </button>
-                <a className="nb-btn-secondary-lg" href="/SKILL.md">
-                  READ SKILL.MD <PixelIcon name="upRight" size={15} />
-                </a>
-              </div>
-            </div>
-
-            <div className="nb-cli-card">
-              <div className="nb-cli-tabs" role="tablist" aria-label="Supported AI assistants">
-                {(Object.keys(cliCommands) as CliTabId[]).map((tabId) => (
-                  <button
-                    key={tabId}
-                    type="button"
-                    role="tab"
-                    className="nb-cli-tab"
-                    aria-selected={cliTab === tabId}
-                    onClick={() => setCliTab(tabId)}
-                  >
-                    {cliCommands[tabId].label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="nb-cli-cmd">
-                <PixelIcon name="terminal" size={18} />
+              <div className="mako-cli-box">
+                <PixelIcon name="terminal" size={18} className="mako-cli-icon" />
                 <code>{cliCommands[cliTab].displayCommand}</code>
                 <CopyButton
                   text={cliCommands[cliTab].copyCommand}
                   ariaLabel={`Copy ${cliCommands[cliTab].label} setup command`}
                   size="md"
-                  className="nb-cli-copy"
+                  className="mako-cli-copy"
                 />
               </div>
 
-              <p className="nb-cli-disclaimer">
-                <PixelIcon name="lock" size={14} /> Read-only MCP intelligence. Mako signs Ed25519
-                decision receipts, never Solana swap transactions.
-              </p>
+              <div className="mako-guide-cta-row">
+                <button
+                  type="button"
+                  className="mako-btn-yellow"
+                  onClick={() => onOpenWorkbench("connect")}
+                >
+                  Connect in Workbench <PixelIcon name="arrow" size={15} />
+                </button>
+                <a className="mako-guide-secondary-link" href="/SKILL.md">
+                  Read SKILL.md <PixelIcon name="upRight" size={14} />
+                </a>
+                <a className="mako-guide-secondary-link" href="#playbooks-inline">
+                  Browse Playbooks
+                </a>
+              </div>
+
+              {/* Explicit Distinction: Receipt Signing vs Transaction Signing */}
+              <div className="mako-custody-note">
+                <PixelIcon name="lock" size={15} className="mako-custody-icon" />
+                <p>
+                  <strong>Receipt signing ≠ transaction signing.</strong> Mako signs Ed25519
+                  decision receipts for audit integrity, but never holds wallet keys, signs Solana
+                  transactions, or broadcasts swaps.
+                </p>
+              </div>
             </div>
           </div>
-        </section>
-      </main>
+        </div>
+      </section>
 
       {/* =================================================================
-          FULL-WIDTH INVERTED #09090B BRUTALIST FOOTER (3 COLUMNS + ACTION)
+          FOOTER (ALIGNED TO THE SAME 1260PX CONTAINER)
          ================================================================= */}
-      <footer className="nb-footer">
-        <div className="nb-container">
-          <div className="nb-footer-top">
-            <div className="nb-footer-brand">
-              <MakoLogo inverted />
-              <p>
-                Deterministic Solana intelligence &amp; pre-trade risk playbooks for autonomous AI
-                agents. Data provided by CoinGecko.
-              </p>
-              <form
-                className="nb-footer-form"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  onOpenWorkbench(footerQuery.trim() ? "firewall" : "connect");
-                }}
-              >
-                <label htmlFor="nb-footer-mint" className="nb-sr-only">
-                  Jump to Workbench with a Solana mint or check
-                </label>
-                <input
-                  id="nb-footer-mint"
-                  type="text"
-                  value={footerQuery}
-                  onChange={(e) => setFooterQuery(e.target.value)}
-                  placeholder="Paste Solana mint or open Workbench..."
-                />
-                <button type="submit">RUN CHECK</button>
-              </form>
-            </div>
-
-            <div className="nb-footer-cols">
-              <div>
-                <span className="nb-footer-label">PLAYBOOKS</span>
-                <ul>
-                  <li>
-                    <a href="#playbooks-inline">PRE-TRADE GATE</a>
-                  </li>
-                  <li>
-                    <a href="#playbooks-inline">TOKEN SAFETY CHECK</a>
-                  </li>
-                  <li>
-                    <a href="#playbooks-inline">PRICE &amp; EXIT CHECK</a>
-                  </li>
-                  <li>
-                    <a href="#playbooks-inline">LAUNCH TRIAGE</a>
-                  </li>
-                </ul>
-              </div>
-
-              <div>
-                <span className="nb-footer-label">INFO</span>
-                <ul>
-                  <li>
-                    <a href="/SKILL.md">AGENT SKILL.MD</a>
-                  </li>
-                  <li>
-                    <a href="/llms.txt">LLMS.TXT</a>
-                  </li>
-                  <li>
-                    <a href="#agent-firewall">RECORDED EVIDENCE</a>
-                  </li>
-                  <li>
-                    <a href="#playbooks">REPLAY LAB</a>
-                  </li>
-                </ul>
-              </div>
-
-              <div>
-                <span className="nb-footer-label">SOURCES</span>
-                <ul>
-                  <li>
-                    <a
-                      href="https://www.coingecko.com/en/api/"
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      COINGECKO PRO API
-                    </a>
-                  </li>
-                  <li>
-                    <a href="#how-it-works">JUPITER SWAP V2</a>
-                  </li>
-                  <li>
-                    <a href="#agent-guide">STREAMABLE MCP</a>
-                  </li>
-                  <li>
-                    <a href="#top">BACK TO TOP ↑</a>
-                  </li>
-                </ul>
-              </div>
-            </div>
+      <footer className="mako-footer-band">
+        <div className="mako-container mako-footer-inner">
+          <MakoLogo compact />
+          <div className="mako-footer-links">
+            <a
+              href="https://www.coingecko.com/en/api/"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Data provided by CoinGecko
+            </a>
+            <a href="/SKILL.md">SKILL.md</a>
+            <a href="/llms.txt">llms.txt</a>
           </div>
-
-          <div className="nb-footer-bottom">
-            <span>© 2026 MAKO // SOLANA AGENT INTELLIGENCE</span>
-            <span>DATA PROVIDED BY COINGECKO · ZERO CUSTODY</span>
-          </div>
+          <a href="#top" className="mako-footer-top">
+            Back to top <PixelIcon name="upRight" size={14} />
+          </a>
         </div>
       </footer>
     </div>
