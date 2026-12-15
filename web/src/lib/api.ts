@@ -17,7 +17,7 @@ import type {
   ServerReceiptVerifyResponse,
   TradeIntent,
   VisualPolicyControls,
-} from "../types";
+} from "../types.ts";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -174,6 +174,14 @@ export function pingHttpMcpToolsList(): Promise<unknown> {
 
 export function fetchPlaybooks(): Promise<PlaybooksResponse> {
   return requestJson<PlaybooksResponse>("/api/playbooks");
+}
+
+export function runRecordedStep(playbookId: string, args: Record<string, unknown>, signal?: AbortSignal) {
+  return requestJson<PlaybookRunResponse>("/api/playbooks/run", {
+    method: "POST",
+    body: JSON.stringify({ playbookId, args, mode: "recorded" }),
+    signal,
+  });
 }
 
 export function runPlaybook(payload: {
