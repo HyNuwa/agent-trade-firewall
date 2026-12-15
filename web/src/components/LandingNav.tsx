@@ -1,10 +1,16 @@
 import { useState } from "react";
-import { MakoArchMark } from "./MakoIcons";
 
 export function MakoWordmark() {
   return (
     <a className="ed-wordmark" href="#top" aria-label="Mako home">
-      <MakoArchMark size={20} />
+      <img
+        src="/mako/logos/mako.webp"
+        alt=""
+        aria-hidden="true"
+        className="ed-wordmark-logo"
+        loading="eager"
+        decoding="sync"
+      />
       <span>MAKO</span>
     </a>
   );

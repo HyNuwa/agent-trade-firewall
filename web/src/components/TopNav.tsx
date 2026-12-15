@@ -62,8 +62,13 @@ export function TopNav({
             onClick={() => onSelectTab("firewall")}
             className="flex items-center gap-2.5 text-left shrink-0 cursor-pointer rounded-md py-1"
           >
-            <span className="flex items-center justify-center w-8 h-8 rounded-md bg-[var(--accent-emerald-surface)] border border-[var(--accent-emerald-border)] text-[var(--accent-emerald)]">
-              <ShieldCheck size={18} weight="regular" />
+            <span className="flex items-center justify-center w-8 h-8 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-1">
+              <img
+                src="/mako/logos/mako.webp"
+                alt=""
+                aria-hidden="true"
+                className="h-full w-auto object-contain"
+              />
             </span>
             <span className="font-semibold text-[15px] tracking-tight text-[var(--text-primary)] whitespace-nowrap hidden sm:inline">
               Mako

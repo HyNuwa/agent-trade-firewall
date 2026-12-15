@@ -5,7 +5,6 @@ import { CopyButton } from "./CopyButton";
 import { EditorialInvestigation } from "./EditorialInvestigation";
 import { LandingNav } from "./LandingNav";
 import {
-  CobaltLoopEmblem,
   DeskBellVerifiedIcon,
   InlineBarcode,
   PixelChevrons,
@@ -949,7 +948,14 @@ export function LandingPage({
                   <a href="#top" className="cl-footer-giant-wordmark" aria-label="Mako top">
                     MAKO
                   </a>
-                  <CobaltLoopEmblem size={88} />
+                  <img
+                    src="/mako/logos/mako.webp"
+                    alt=""
+                    aria-hidden="true"
+                    className="cl-footer-logo-mark"
+                    loading="eager"
+                    decoding="sync"
+                  />
                 </div>
                 <p className="cl-footer-tag-primary">Intelligence before execution.</p>
                 <p className="cl-footer-tag-sub">Solana Trade Policy Engine</p>

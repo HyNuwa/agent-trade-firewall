@@ -187,13 +187,22 @@
 .ed-wordmark {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   text-decoration: none;
   color: var(--mako-ink);
   font-family: var(--font-sans);
   font-size: 16px;
   font-weight: 700;
   letter-spacing: 0.1em;
+}
+
+.ed-wordmark-logo {
+  height: 26px;
+  width: auto;
+  display: block;
+  flex-shrink: 0;
+  object-fit: contain;
+  filter: contrast(1.18) saturate(1.15);
 }
 
 .ed-nav-link {
@@ -2489,8 +2498,12 @@ a.cl-attr-source:hover {
   text-decoration: none;
 }
 
-.cl-loop-emblem {
+.cl-footer-logo-mark {
+  height: clamp(68px, 6.2vw, 88px);
+  width: auto;
+  display: block;
   flex-shrink: 0;
+  object-fit: contain;
 }
 
 .cl-footer-tag-primary {

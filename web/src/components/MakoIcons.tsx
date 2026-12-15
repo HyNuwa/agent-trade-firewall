@@ -3,44 +3,6 @@ import { motion, useReducedMotion } from "motion/react";
 const INK_EASE = [0.22, 1, 0.36, 1] as const;
 
 /**
- * Custom architectural MAKO brand mark:
- * Two offset cantilevered planes forming an abstract threshold 'M'.
- */
-export function MakoArchMark({ size = 22 }: { size?: number }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      aria-hidden="true"
-      style={{ flexShrink: 0 }}
-    >
-      <path
-        d="M3.5 19.5V5.5L10.5 12.5V19.5"
-        stroke="currentColor"
-        strokeWidth="1.65"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M10.5 12.5L13.5 9.5L20.5 5.5V19.5"
-        stroke="currentColor"
-        strokeWidth="1.65"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M13.5 9.5V19.5"
-        stroke="var(--mako-cobalt, #183FE8)"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
-/**
  * Animated isometric stacked verification planes (inspired by FJ4sBUfv0WuPPTmW.mp4).
  * Can be driven continuously by `progress` (0..1) during drag or animate on mount.
  */
@@ -623,44 +585,5 @@ export function Section03HalftoneL() {
         </text>
       </svg>
     </div>
-  );
-}
-
-/**
- * Iconic cobalt horizontal-striped double-loop Control Emblem for the obsidian footer (Mockup 5).
- */
-export function CobaltLoopEmblem({ size = 86 }: { size?: number }) {
-  const stripeCount = 19;
-  return (
-    <svg
-      width={Math.round(size * 0.64)}
-      height={size}
-      viewBox="0 0 64 100"
-      fill="none"
-      aria-hidden="true"
-      className="cl-loop-emblem"
-    >
-      <defs>
-        <clipPath id="makoLoopMask">
-          <path
-            fillRule="evenodd"
-            clipRule="evenodd"
-            d="M36 4C49.8 4 60 14.2 60 27.6C60 35.8 56.2 42.6 50.6 47.4C56.4 52.8 60 60.4 60 69.2C60 84.4 47.6 96 31.6 96C16.2 96 4 84.8 4 70.4C4 60.8 9.2 52.6 17.4 47.8C11.8 43 8.4 36.2 8.4 28.4C8.4 14.8 20.2 4 36 4ZM34.4 20.5C27.2 20.5 22.8 24.4 22.8 29.8C22.8 35.6 27.8 39.2 34.4 39.2C41.2 39.2 45.8 35.4 45.8 29.8C45.8 24.2 41.2 20.5 34.4 20.5ZM31.8 57.5C23.8 57.5 18.6 62.4 18.6 69.4C18.6 76.2 24.2 80.8 31.8 80.8C39.6 80.8 45 76.2 45 69.4C45 62.4 39.6 57.5 31.8 57.5Z"
-          />
-        </clipPath>
-      </defs>
-      <g clipPath="url(#makoLoopMask)">
-        {Array.from({ length: stripeCount }).map((_, i) => (
-          <rect
-            key={i}
-            x="0"
-            y={i * 5.3}
-            width="64"
-            height="3.2"
-            fill="#1D44F5"
-          />
-        ))}
-      </g>
-    </svg>
   );
 }
