@@ -1,0 +1,103 @@
+.mako-lab {
+  --mint: #95f0cf;
+  --line: #c9ffef24;
+  --fog: #abbdb9;
+  min-height: 100dvh;
+  padding: 0 max(5vw, (100% - 75rem) / 2);
+  background: radial-gradient(ellipse 70% 32rem at 94% 2rem, #122a27, transparent), #090e0f;
+  color: #f2f8f6;
+  font-family: var(--font-sans);
+}
+
+.mako-lab :is(nav, footer, header), .lab-controls, .lab-empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.mako-lab :is(nav, footer) { padding: 1.6rem 0; }
+.mako-lab footer { color: var(--fog); font-size: .85rem; padding-bottom: 4rem; }
+.mako-lab a, .lab-pill, .lab-controls label {
+  display: inline-flex;
+  align-items: center;
+  gap: .7rem;
+}
+.lab-wordmark { font-size: 1.9rem; letter-spacing: -.07em; font-weight: 700; }
+.lab-pill, .lab-controls label {
+  border: 1px solid var(--line);
+  border-radius: 9rem;
+  padding: .8rem 1.25rem;
+  background: linear-gradient(170deg, #c4f9ed09, #cbffef14);
+  box-shadow: inset 1px 1px 2px #d9fff51f;
+  font-size: .93rem;
+  font-weight: 600;
+}
+.mako-lab header { padding: clamp(3rem, 6vw, 6rem) 0 3rem; align-items: end; }
+.mako-lab h1 { font-weight: 600; letter-spacing: -.075em; font-size: clamp(3.5rem, 9vw, 7.8rem); line-height: .98; }
+.mako-lab sup { font: 500 .19em var(--font-mono); color: var(--mint); top: -2.6em; margin-left: .65em; letter-spacing: 0; }
+.mako-lab header p { max-width: 23rem; font-size: 1.07rem; color: var(--fog); line-height: 1.55; }
+.lab-controls { margin: 1rem 0 2rem; flex-direction: row-reverse; }
+.lab-controls label { color: var(--fog); font-weight: 400; width: min(25rem, 100%); }
+.lab-controls input { min-width: 0; flex: 1; color: #ecfff7; outline: none; }
+.lab-controls input::placeholder { color: var(--fog); }
+.lab-controls [role="group"] { display: flex; gap: .25rem; }
+.lab-controls button { padding: .75rem 1rem; border-radius: 5rem; color: var(--fog); }
+.lab-controls button[aria-pressed=true] { background: #aaffdf18; color: var(--mint); }
+.lab-controls button span { font: .73rem var(--font-mono); margin-left: .2rem; }
+.mako-lab :is(a, button, summary) { cursor: pointer; transition: transform .18s var(--ease-out), color .18s, background-color .18s; }
+.mako-lab :is(a, button, summary):focus-visible, .lab-controls label:focus-within { outline: 2px solid var(--mint); outline-offset: 2px; }
+.mako-lab button:disabled { cursor: wait; opacity: .75; }
+.mako-lab article { border-top: 1px solid var(--line); scroll-margin: 1rem; }
+.mako-lab article:last-child { border-bottom: 1px solid var(--line); }
+.lab-item {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 3.5rem 1fr auto auto;
+  gap: 1.6rem;
+  align-items: center;
+  text-align: left;
+  padding: 1.6rem .6rem;
+}
+.lab-item strong { font-size: clamp(1.18rem, 2.2vw, 2rem); line-height: 1.15; font-weight: 500; letter-spacing: -.035em; }
+.lab-item span, .mako-lab small, .lab-panel h3 { font: .78rem/1.55 var(--font-mono); color: var(--fog); }
+.lab-item[aria-expanded=true], .lab-panel h3 { color: var(--mint); }
+.lab-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 5%;
+  padding: 0 .6rem 2rem 5.7rem;
+  overflow-wrap: anywhere;
+}
+.lab-panel ol { display: grid; gap: .7rem; align-content: start; }
+.lab-panel li { background: #121c1d; padding: 1.25rem; border-radius: 1rem; min-width: 0; }
+.lab-panel p { color: #c4d3d0; margin-bottom: .75rem; }
+.lab-panel small { display: block; }
+.lab-panel .lab-pill { margin: 1.4rem 0 .5rem; color: #09231b; background: var(--mint); }
+.lab-panel [role=status] { color: var(--fog); font-size: .85rem; }
+.lab-panel [role=alert] { color: #ffc6ae; }
+.lab-panel summary { padding: .65rem 0; font-size: .9rem; }
+.lab-panel pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 22rem; overflow: auto; padding: .9rem; margin-bottom: .5rem; font-size: .76rem; background: #060c0c; border-radius: .6rem; }
+.lab-evidence { border-top: 1px solid var(--line); padding-top: 1rem; }
+.lab-evidence small { margin-bottom: .6rem; text-transform: uppercase; }
+.lab-empty { padding: 2rem 0; }
+@media (hover:hover) {
+  .mako-lab :is(.lab-item, summary, a):hover { color: var(--mint); }
+  .lab-controls button:hover, .mako-lab nav .lab-pill:hover { background-color: #aaffdf0d; }
+  .lab-panel .lab-pill:hover { background-color: #b9ffe6; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .mako-lab .lab-pill:active, .lab-controls button:active { transform: scale(.97); }
+  .lab-panel { animation: lab-reveal .22s var(--ease-out); }
+  @keyframes lab-reveal { from { opacity: 0; transform: translateY(-4px); } }
+}
+@media (max-width: 800px) {
+  .mako-lab header, .lab-controls { flex-direction: column; align-items: start; }
+  .mako-lab header { padding: 2.5rem 0 1rem; }
+  .mako-lab h1 { font-size: 15vw; }
+  .lab-controls label { width: 100%; }
+  .lab-controls button { font-size: .875rem; padding: .75rem .6rem; }
+  .lab-item { grid-template-columns: 1.45rem 1fr auto auto; gap: .6rem; padding: 1.25rem 0; }
+  .lab-item small { font-size: .7rem; }
+  .lab-panel { grid-template-columns: minmax(0, 1fr); padding: 0 0 1.5rem; gap: 1rem; }
+  .mako-lab nav .lab-pill { font-size: .82rem; padding: .7rem 1rem; }
+}
