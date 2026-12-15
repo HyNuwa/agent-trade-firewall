@@ -10,7 +10,11 @@ type ScenarioBrief = {
   key: EditorialScenarioKey;
   index: string;
   label: string;
-  pair: string;
+  amount: string;
+  asset: string;
+  sticker: string;
+  stickerAlt: string;
+  stickerVariant: "wide" | "seal";
 };
 
 export const HERO_SCENARIO_LIST: ReadonlyArray<ScenarioBrief> = [
@@ -18,19 +22,31 @@ export const HERO_SCENARIO_LIST: ReadonlyArray<ScenarioBrief> = [
     key: "lookalike",
     index: "01/03",
     label: "Counterfeit BONK",
-    pair: "0.001 SOL → BONK",
+    amount: "0.001 SOL →",
+    asset: "BONK",
+    sticker: "/mako/stickers/counterfeit-bonk.webp",
+    stickerAlt: "Counterfeit BONK #5276 blocked inspection sticker",
+    stickerVariant: "wide",
   },
   {
     key: "healthy",
     index: "02/03",
     label: "Canonical BONK",
-    pair: "0.001 SOL → BONK",
+    amount: "0.001 SOL →",
+    asset: "BONK",
+    sticker: "/mako/stickers/verdict-allow.webp",
+    stickerAlt: "Allow #2524 certified verified seal",
+    stickerVariant: "seal",
   },
   {
     key: "unindexed",
     index: "03/03",
     label: "Unindexed pool",
-    pair: "0.001 SOL → BONK",
+    amount: "0.001 SOL →",
+    asset: "BONK",
+    sticker: "/mako/stickers/verdict-escalate.webp",
+    stickerAlt: "Escalate #1221 policy review sticker",
+    stickerVariant: "wide",
   },
 ];
 
@@ -82,7 +98,7 @@ export function SlideToVerify({
   const trackRef = useRef<HTMLDivElement | null>(null);
   const draggingRef = useRef(false);
   const startXRef = useRef(0);
-  const maxTravelRef = useRef(250);
+  const maxTravelRef = useRef(260);
   const currentProgressRef = useRef(0);
 
   const [dragProgress, setDragProgress] = useState(0);
@@ -101,6 +117,12 @@ export function SlideToVerify({
     setDragProgress(0);
     currentProgressRef.current = 0;
   }, [activeKey]);
+
+  function cycleScenario() {
+    const idx = HERO_SCENARIO_LIST.findIndex((s) => s.key === activeKey);
+    const next = HERO_SCENARIO_LIST[(idx + 1) % HERO_SCENARIO_LIST.length];
+    onSelectScenario(next.key);
+  }
 
   async function runRealVerification(key: EditorialScenarioKey) {
     setPhase("verifying");
@@ -218,49 +240,53 @@ export function SlideToVerify({
           >
             <div className="ed-inst-top">
               <span className="ed-mono-meta">Recorded verification</span>
-              <span className="ed-mono-meta ed-tabular">{active.index}</span>
+              <div className="ed-inst-index-select-wrap">
+                <label htmlFor="ed-hero-scenario" className="ed-sr-only">
+                  Select recorded trade scenario
+                </label>
+                <select
+                  id="ed-hero-scenario"
+                  className="ed-inst-index-select ed-tabular"
+                  value={activeKey}
+                  onChange={(e) => onSelectScenario(e.target.value as EditorialScenarioKey)}
+                  aria-label="Switch recorded trade scenario"
+                >
+                  {HERO_SCENARIO_LIST.map((item) => (
+                    <option key={item.key} value={item.key}>
+                      {item.index}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
             <div className="ed-inst-mid">
               <div className="ed-inst-trade">
-                <p className="ed-inst-pair ed-tabular">{active.pair}</p>
-                <div className="ed-inst-select-wrap">
-                  <label htmlFor="ed-hero-scenario" className="ed-sr-only">
-                    Select recorded trade scenario
-                  </label>
-                  <select
-                    id="ed-hero-scenario"
-                    className="ed-inst-select"
-                    value={activeKey}
-                    onChange={(e) => onSelectScenario(e.target.value as EditorialScenarioKey)}
-                  >
-                    {HERO_SCENARIO_LIST.map((item) => (
-                      <option key={item.key} value={item.key}>
-                        {item.label}
-                      </option>
-                    ))}
-                  </select>
-                  <svg
-                    className="ed-select-chevron"
-                    width="14"
-                    height="14"
-                    viewBox="0 0 16 16"
-                    fill="none"
-                    aria-hidden="true"
-                  >
-                    <path
-                      d="M4 6L8 10L12 6"
-                      stroke="currentColor"
-                      strokeWidth="1.5"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
-                </div>
+                <p className="ed-inst-pair ed-tabular">
+                  <span>{active.amount}</span>
+                  <span>{active.asset}</span>
+                </p>
               </div>
 
+              <button
+                type="button"
+                className="ed-inst-sticker-btn"
+                data-variant={active.stickerVariant}
+                onClick={cycleScenario}
+                title={`Active scenario: ${active.label} (click to cycle)`}
+                aria-label={`Active scenario: ${active.label}. Click to cycle recorded scenario.`}
+              >
+                <img
+                  src={active.sticker}
+                  alt={active.stickerAlt}
+                  className="ed-inst-sticker-img"
+                  loading="eager"
+                  decoding="sync"
+                />
+              </button>
+
               <div className="ed-inst-planes" aria-hidden="true">
-                <IsometricPlanesIllustration progress={dragProgress} size={70} />
+                <IsometricPlanesIllustration progress={dragProgress} size={68} />
               </div>
             </div>
 
@@ -307,7 +333,7 @@ export function SlideToVerify({
                 <svg width="17" height="17" viewBox="0 0 18 18" fill="none">
                   <path
                     d="M7 4.5L11.5 9L7 13.5"
-                    stroke="#FAF9F5"
+                    stroke="#FAF8F2"
                     strokeWidth="2"
                     strokeLinecap="round"
                     strokeLinejoin="round"
@@ -360,13 +386,19 @@ export function SlideToVerify({
                 {outcome && outcome.failedCount > 0 && (
                   <span className="ed-count-fail">{outcome.failedCount} failed</span>
                 )}
-                {outcome && outcome.failedCount > 0 && (outcome.unknownCount > 0 || outcome.passedCount >= 0) && (
-                  <span className="ed-count-sep" aria-hidden="true">·</span>
-                )}
+                {outcome &&
+                  outcome.failedCount > 0 &&
+                  (outcome.unknownCount > 0 || outcome.passedCount >= 0) && (
+                    <span className="ed-count-sep" aria-hidden="true">
+                      ·
+                    </span>
+                  )}
                 {outcome && outcome.unknownCount > 0 && (
                   <>
                     <span className="ed-count-unknown">{outcome.unknownCount} unknown</span>
-                    <span className="ed-count-sep" aria-hidden="true">·</span>
+                    <span className="ed-count-sep" aria-hidden="true">
+                      ·
+                    </span>
                   </>
                 )}
                 {outcome && (

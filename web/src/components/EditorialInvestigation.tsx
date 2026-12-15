@@ -3,7 +3,11 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { CANONICAL_BONK_MINT, LOOKALIKE_BONK_MINT } from "../lib/format";
 import type { ScenarioId, WorkspaceTab } from "../types";
 import { CopyButton } from "./CopyButton";
-import { StageInkIllustration } from "./MakoIcons";
+import {
+  FieldTestedBarcodeStamp,
+  PixelChevrons,
+  StageInkIllustration,
+} from "./MakoIcons";
 import type { EditorialScenarioKey } from "./SlideToVerify";
 
 type StageIndex = 0 | 1 | 2 | 3 | 4;
@@ -360,27 +364,68 @@ export function EditorialInvestigation({
   const stage = data.stages[stageIndex];
   const jsonText = JSON.stringify(data.mcpJson, null, 2);
 
+  const primaryVerdictSticker =
+    data.verdict === "allow"
+      ? {
+          src: "/mako/stickers/verdict-allow.webp",
+          alt: "Allow #2524 certified verified seal",
+        }
+      : data.verdict === "escalate"
+        ? {
+            src: "/mako/stickers/verdict-escalate.webp",
+            alt: "Escalate #1221 policy review sticker",
+          }
+        : {
+            src: "/mako/stickers/verdict-block.webp",
+            alt: "Block #5276 Mako inspection sticker",
+          };
+
   return (
-    <section id="how-it-works" className="ed-section ed-section-paper">
-      <div className="ed-container">
+    <section id="how-it-works" className="cl-s01-section">
+      {/* Electric Cobalt Banner + Halftone Dot Gradient Strip (Mockup 2) */}
+      <div className="cl-cobalt-banner" aria-hidden="true">
+        <div className="cl-cobalt-banner-inner">
+          <div className="cl-cobalt-status-group">
+            <div className="cl-cobalt-kv">
+              <span>STATUS:</span>
+              <span>ACTIVE INVESTIGATION</span>
+            </div>
+            <div className="cl-cobalt-divider" />
+            <div className="cl-cobalt-kv">
+              <span>VERSION:</span>
+              <span>V 1.3</span>
+            </div>
+          </div>
+          <div className="cl-cobalt-right">
+            <span>2149821-883</span>
+            <span className="cl-cobalt-arrows">&gt;&gt;&gt; &gt;&gt;&gt; &gt;&gt;&gt;</span>
+          </div>
+        </div>
+        <div className="cl-cobalt-halftone-edge" />
+      </div>
+
+      <div className="ed-container cl-s01-body">
         <div className="ed-section-rule-bar">
           <span className="ed-mono-meta">01 / How it works</span>
           <span className="ed-mono-meta">{data.policyContext}</span>
         </div>
 
-        <div className="ed-split-header">
+        <div className="cl-s01-header">
           <h2 className="ed-h2">
-            The same ticker.
-            <br />
-            Two different trades.
+            <span className="cl-h2-line">
+              The same ticker.
+              <PixelChevrons count={3} pixel={4} color="#141513" className="cl-h2-chevrons" />
+            </span>
+            <span>Two different trades.</span>
           </h2>
           <p className="ed-lead">
             A counterfeit token can share a name with the real one, or route through an unindexed
             pool. Follow a recorded investigation to see what your agent uncovers before signing.
           </p>
+          <FieldTestedBarcodeStamp />
         </div>
 
-        {/* Scenario Switcher */}
+        {/* Scenario Switcher + Overlapping Sticker Cluster */}
         <div className="ed-inv-bar">
           <div className="ed-pill-group" role="group" aria-label="Switch recorded investigation">
             {(Object.values(INVESTIGATIONS) as InvestigationData[]).map((item) => (
@@ -397,16 +442,33 @@ export function EditorialInvestigation({
           </div>
 
           <div className="ed-inv-meta-right">
-            <span className="ed-verdict-pill" data-verdict={data.verdict}>
+            <div className="cl-inv-sticker-cluster" aria-hidden="true">
+              <img
+                src={primaryVerdictSticker.src}
+                alt={primaryVerdictSticker.alt}
+                className="cl-inv-sticker-main"
+                loading="eager"
+                decoding="sync"
+              />
+              {data.verdict === "block" && (
+                <img
+                  src="/mako/stickers/liquidity-fresh-depth.webp"
+                  alt=""
+                  className="cl-inv-sticker-secondary"
+                  loading="eager"
+                  decoding="sync"
+                />
+              )}
+            </div>
+            <span className="ed-verdict-pill cl-mobile-verdict-only" data-verdict={data.verdict}>
               {data.verdictText}
             </span>
             <span className="ed-mono-meta ed-tabular">{data.decisionRef}</span>
           </div>
         </div>
 
-        {/* Grounded Editorial Sheet — 30 / 70 Split */}
+        {/* Grounded Architectural Sheet — 28 / 72 Split with Halftone Rail */}
         <div className="ed-inv-sheet">
-          {/* Left 30% Desktop / Compact 5-Step Semantic Rail Mobile (ZERO clipping!) */}
           <div className="ed-inv-rail" role="tablist" aria-label="Investigation stages">
             {data.stages.map((s) => {
               const isSelected = stageIndex === s.index;
@@ -420,8 +482,15 @@ export function EditorialInvestigation({
                   className="ed-stage-btn"
                   onClick={() => setStageIndex(s.index)}
                 >
-                  <span className="ed-stage-code ed-tabular">{s.code}</span>
-                  <span className="ed-stage-name">{s.label}</span>
+                  <span className="ed-stage-left">
+                    <span className="ed-stage-code ed-tabular">{s.code}</span>
+                    <span className="ed-stage-name">{s.label}</span>
+                  </span>
+                  {isSelected && (
+                    <span className="ed-stage-active-chevrons" aria-hidden="true">
+                      <PixelChevrons count={3} pixel={2} color="#141513" />
+                    </span>
+                  )}
                   <span className="ed-stage-short" aria-hidden="true">
                     {MOBILE_STAGE_LABELS[s.index]}
                   </span>
