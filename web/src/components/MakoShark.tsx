@@ -65,7 +65,7 @@ function makeStudy() {
   // A seeded screen avoids a jump between the still and animated versions.
   let seed = 61;
   const noise = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  for (let i = 0; i < 270000; i++) {
+  for (let i = 0; i < 390000; i++) {
     const x = Math.floor(noise() * width);
     const y = Math.floor(noise() * height);
     const k = (x + y * width) * 4;
@@ -73,8 +73,10 @@ function makeStudy() {
     const scattered = noise() < 0.12 + 0.24 * (x / width);
     const drift = scattered ? noise() ** 2 * 135 : 0;
     const size = 1 + noise() * 1.8;
-    ctx.fillStyle = `rgb(${pixels[k]} ${pixels[k + 1]} ${pixels[k + 2]})`;
-    ctx.globalAlpha = scattered ? 0.36 : 0.48 + noise() * 0.52;
+    // Remap the light study to a two-ink print on paper.
+    const light = pixels[k + 1] / 255;
+    ctx.fillStyle = `rgb(${9 + 69 * light ** 3} ${18 + 104 * light ** 2} ${60 + 195 * Math.sqrt(light)})`;
+    ctx.globalAlpha = scattered ? 0.46 : 0.68 + noise() * 0.32;
     ctx.fillRect(x + drift, y + drift * (noise() - 0.66), size, size);
   }
   return plate;
@@ -100,7 +102,7 @@ export function MakoShark() {
     const draw = () => {
       ctx.clearRect(0, 0, width, height);
       // Currents peel off the tail and curl back beneath the belly.
-      ctx.fillStyle = "#86fcd9";
+      ctx.fillStyle = "#2442dc";
       for (let i = 1; i <= 3400; i++) {
         const u = (i * 0.618034 + time * 0.045) % 1;
         const angle = u * 5.5 + 0.13 * Math.sin(time + i * 8);

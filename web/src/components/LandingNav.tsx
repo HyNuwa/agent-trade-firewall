@@ -32,19 +32,21 @@ export function LandingNav({ onOpenWorkbench }: { onOpenWorkbench: () => void })
         <a href="#agent-firewall">Evidence</a>
         <a href="#agent-guide">Agent guide</a>
       </nav>
-      <button type="button" className="fw-pill fw-nav-cta" onClick={onOpenWorkbench}>
-        Open Workbench <PixelIcon name="upRight" size={15} />
-      </button>
-      <button
-        type="button"
-        className="fw-menu"
-        aria-expanded={open}
-        aria-controls="fw-nav"
-        aria-label="Navigation menu"
-        onClick={() => setOpen(!open)}
-      >
-        <PixelIcon name={open ? "close" : "menu"} size={18} />
-      </button>
+      <div className="fw-header-actions">
+        <button type="button" className="fw-nav-cta" onClick={onOpenWorkbench}>
+          Open Workbench <PixelIcon name="upRight" size={14} />
+        </button>
+        <button
+          type="button"
+          className="fw-menu"
+          aria-expanded={open}
+          aria-controls="fw-nav"
+          aria-label="Navigation menu"
+          onClick={() => setOpen(!open)}
+        >
+          <PixelIcon name={open ? "close" : "menu"} size={18} />
+        </button>
+      </div>
     </header>
   );
 }

@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import type { PlaybookCatalogItem, ScenarioId, WorkspaceTab } from "../types";
 import { CopyButton } from "./CopyButton";
-import { CoronalPixelCanvas, type CoronalMode } from "./CoronalPixelCanvas";
+import { HeroIntelligenceInstrument } from "./HeroIntelligenceInstrument";
 import { HowItWorksSection } from "./HowItWorksSection";
 import { LandingNav, MakoLogo } from "./LandingNav";
 import { PixelIcon, type PixelIconName } from "./PixelIcon";
@@ -14,130 +14,143 @@ type LandingPageProps = {
   onOpenWorkbench: (tab?: WorkspaceTab, scenarioId?: ScenarioId) => void;
 };
 
-type HeroScenarioSpec = {
-  mode: CoronalMode;
-  pillLabel: string;
-  scenarioId: ScenarioId;
-  plateTitle: string;
-  verdictBadge: "BLOCK" | "ALLOW" | "ESCALATE";
-  decisionRef: string;
-  spendDisplay: string;
-  spendPct: number;
-  metrics: ReadonlyArray<{
-    label: string;
-    value: string;
-    tone: "pass" | "fail" | "unknown";
-  }>;
+function getDisplaySkillUrl(): string {
+  if (typeof window === "undefined") {
+    return "/SKILL.md";
+  }
+  const { hostname, origin } = window.location;
+  if (hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1") {
+    return "/SKILL.md";
+  }
+  return `${origin}/SKILL.md`;
+}
+
+type WorkflowPillar = {
+  category: string;
+  goal: string;
+  icon: PixelIconName;
 };
 
-const HERO_SCENARIOS: ReadonlyArray<HeroScenarioSpec> = [
+const WORKFLOW_PILLARS: ReadonlyArray<WorkflowPillar> = [
   {
-    mode: "lookalike",
-    pillLabel: "Spoof",
-    scenarioId: "lookalike",
-    plateTitle: "BONK LOOK-ALIKE · BLOCK",
-    verdictBadge: "BLOCK",
-    decisionRef: "dec-bonk-lookalike",
-    spendDisplay: "$0.06 / $2.00",
-    spendPct: 3,
-    metrics: [
-      { label: "Pool Reserve", value: "$1,407", tone: "fail" },
-      { label: "GT Score", value: "44.16", tone: "fail" },
-      { label: "Top-10 Share", value: "100%", tone: "fail" },
-    ],
+    category: "Before Signing",
+    goal: "Gate swaps against approved risk rules before execution.",
+    icon: "shield",
   },
   {
-    mode: "canonical",
-    pillLabel: "Canonical",
-    scenarioId: "healthy",
-    plateTitle: "CANONICAL BONK · ALLOW",
-    verdictBadge: "ALLOW",
-    decisionRef: "dec-bonk-canonical",
-    spendDisplay: "$0.06 / $2.00",
-    spendPct: 3,
-    metrics: [
-      { label: "Pool Reserve", value: "$189.6k", tone: "pass" },
-      { label: "GT Score", value: "59.35", tone: "pass" },
-      { label: "Top-10 Share", value: "40.78%", tone: "pass" },
-    ],
+    category: "Token & Call Checks",
+    goal: "Vet mints, Telegram calls, and watchlists for spoofs and traps.",
+    icon: "search",
   },
   {
-    mode: "unindexed",
-    pillLabel: "Unindexed",
-    scenarioId: "unindexed",
-    plateTitle: "SCORCH POOL · ESCALATE",
-    verdictBadge: "ESCALATE",
-    decisionRef: "dec-scorch-unindexed",
-    spendDisplay: "$0.06 / $2.00",
-    spendPct: 3,
-    metrics: [
-      { label: "Pool Reserve", value: "Unavail.", tone: "unknown" },
-      { label: "Pool Age", value: "Unavail.", tone: "unknown" },
-      { label: "GT Score", value: "59.35", tone: "pass" },
-    ],
+    category: "Prices & Exits",
+    goal: "Audit quote spreads and model 25/50/100% exit impact.",
+    icon: "sliders",
+  },
+  {
+    category: "Pool Discovery",
+    goal: "Scout fresh Solana pools with age and depth flags up front.",
+    icon: "sparkles",
+  },
+  {
+    category: "Policy & Audit",
+    goal: "Compile plain-English rules and verify Ed25519 receipts.",
+    icon: "lock",
   },
 ];
 
-const EXAMPLES: ReadonlyArray<{
+const EVIDENCE_SCENARIOS: ReadonlyArray<{
   id: ScenarioId;
   title: string;
   detail: string;
+  provenance: string;
   verdict: "Block" | "Escalate" | "Allow" | "Rejected";
   icon: PixelIconName;
 }> = [
   {
     id: "lookalike",
-    title: "A second BONK mint",
-    detail: "CoinGecko lists a different Canonical Mint for BONK; routed pool fails liquidity & trust.",
+    title: "Detect a counterfeit token",
+    detail:
+      "Agent receives a look-alike BONK mint (CK6J…Y3C6); CoinGecko canonical identity and shallow $1,407 pool liquidity trigger a hard block.",
+    provenance: "Recorded · CoinGecko Pro + Jupiter",
     verdict: "Block",
     icon: "warning",
   },
   {
     id: "unindexed",
-    title: "An unindexed pool",
-    detail: "The routed pool returns unavailable liquidity evidence — unknown stays escalated, never safe.",
+    title: "Handle missing market evidence",
+    detail:
+      "Routed pool returns no indexed reserve or age data; unknown evidence stays escalated for human review instead of silently passing.",
+    provenance: "Recorded · Unknown ≠ Safe",
     verdict: "Escalate",
     icon: "zap",
   },
   {
     id: "healthy",
-    title: "The canonical BONK mint",
-    detail: "All 11 applicable checks pass cleanly in this CoinGecko Pro + Jupiter recording.",
+    title: "Validate the canonical token",
+    detail:
+      "Canonical BONK (DezX…B263) clears all 11 active policy thresholds across $189.6k Whirlpool depth, 227d age, and 12.68 bps spread.",
+    provenance: "Recorded · 11/11 rules passed",
     verdict: "Allow",
     icon: "check",
   },
   {
     id: "override",
-    title: "A forged policy override",
-    detail: "The agent payload injects an unauthorized policy override field and is rejected at intake.",
+    title: "Reject unauthorized policy changes",
+    detail:
+      "An untrusted payload tries to inject a policy override field and is dropped at the strict MCP intake schema boundary.",
+    provenance: "Intake Schema Gate",
     verdict: "Rejected",
     icon: "lock",
+  },
+];
+
+const ONBOARDING_STEPS: ReadonlyArray<{ num: string; title: string; detail: string }> = [
+  {
+    num: "01",
+    title: "Select your assistant",
+    detail: "Works with Claude Code, Codex CLI, Antigravity, or any MCP-compatible client.",
+  },
+  {
+    num: "02",
+    title: "Copy the setup instruction",
+    detail: "One line points your agent to Mako's public SKILL.md and Streamable HTTP MCP endpoint.",
+  },
+  {
+    num: "03",
+    title: "Connect Mako read-only",
+    detail: "No private keys, wallet connection, or custody required to inspect markets and policies.",
+  },
+  {
+    num: "04",
+    title: "Run any of 10 Playbooks",
+    detail: "Get deterministic verdicts, sourced observations, and verifiable Ed25519 receipts.",
   },
 ];
 
 type CliTabId = "claude" | "codex" | "antigravity";
 
 function iconForPlaybook(item: PlaybookCatalogItem): PixelIconName {
-  switch (item.id) {
+  switch (item.toolName) {
     case "evaluate":
       return "shield";
-    case "multisig_review":
-      return "lock";
     case "check_this_call":
       return "warning";
     case "token_safety_check":
       return "search";
-    case "launch_triage":
-      return "zap";
-    case "price_spread_check":
-      return "sliders";
-    case "exit_liquidity_check":
+    case "batch_token_safety":
       return "layers";
-    case "pool_scout":
+    case "price_sanity_check":
+      return "sliders";
+    case "exit_check":
+      return "zap";
+    case "launch_triage":
       return "sparkles";
-    case "policy_compile":
+    case "compile_policy":
       return "code";
     case "verify_receipt":
+      return "lock";
+    case "list_playbooks":
       return "cpu";
     default:
       return "shield";
@@ -147,42 +160,37 @@ function iconForPlaybook(item: PlaybookCatalogItem): PixelIconName {
 export function LandingPage({
   onOpenWorkbench,
   playbooks,
-  categories,
   liveAvailable,
 }: LandingPageProps) {
-  const [heroMode, setHeroMode] = useState<CoronalMode>("lookalike");
   const [selectedCategory, setSelectedCategory] = useState<string>("All");
   const [playbookQuery, setPlaybookQuery] = useState<string>("");
   const [cliTab, setCliTab] = useState<CliTabId>("claude");
 
   const origin = typeof window !== "undefined" ? window.location.origin : "https://mako.local";
+  const displaySkillUrl = getDisplaySkillUrl();
   const setupPrompt = `Set up Mako using ${origin}/SKILL.md`;
+  const displaySkillPrompt = `Set up Mako using ${displaySkillUrl}`;
 
-  const cliCommands: Record<CliTabId, { label: string; command: string }> = {
+  const cliCommands: Record<
+    CliTabId,
+    { label: string; displayCommand: string; copyCommand: string }
+  > = {
     claude: {
       label: "Claude Code",
-      command: setupPrompt,
+      displayCommand: displaySkillPrompt,
+      copyCommand: setupPrompt,
     },
     codex: {
       label: "Codex CLI",
-      command: `codex "${setupPrompt}"`,
+      displayCommand: `codex "${displaySkillPrompt}"`,
+      copyCommand: `codex "${setupPrompt}"`,
     },
     antigravity: {
       label: "Antigravity",
-      command: `Set up Mako MCP from ${origin}/SKILL.md`,
+      displayCommand: `Set up Mako MCP from ${displaySkillUrl}`,
+      copyCommand: `Set up Mako MCP from ${origin}/SKILL.md`,
     },
   };
-
-  const activeHero =
-    HERO_SCENARIOS.find((item) => item.mode === heroMode) ?? HERO_SCENARIOS[0];
-
-  const categoryList = useMemo(() => {
-    const derived =
-      categories.length > 0
-        ? categories
-        : Array.from(new Set(playbooks.map((item) => item.category)));
-    return ["All", ...derived];
-  }, [categories, playbooks]);
 
   const filteredPlaybooks = useMemo(() => {
     const q = playbookQuery.trim().toLowerCase().replaceAll("_", " ");
@@ -209,271 +217,211 @@ export function LandingPage({
 
   return (
     <div className="fw-landing" id="top">
+      {/* =================================================================
+          SECTION 00 — HERO + INTEGRATED METRICS & SOURCE STRIP
+         ================================================================= */}
       <div className="fw-hero-backdrop">
-        <CoronalPixelCanvas mode={heroMode} />
         <div className="fw-blueprint-grid" aria-hidden="true" />
-        <div className="fw-shell">
+        <div className="mako-container">
           <LandingNav onOpenWorkbench={openWorkbenchDefault} />
 
           <main>
             <section className="fw-hero" aria-label="Mako overview">
-              {/* Swiss architectural registration marks & corner crosshairs */}
-              <span className="fw-reg-mark fw-reg-tl" aria-hidden="true">
-                <span className="fw-crosshair">+</span>
-                <span className="fw-reg-circle">01</span>
-              </span>
-              <span className="fw-reg-mark fw-reg-tr" aria-hidden="true">
-                <span className="fw-reg-circle">02</span>
-                <span className="fw-crosshair">+</span>
-              </span>
-              <span className="fw-crosshair fw-crosshair-bl" aria-hidden="true">
-                +
-              </span>
-              <span className="fw-crosshair fw-crosshair-br" aria-hidden="true">
-                +
-              </span>
-
               <div className="fw-hero-grid">
-                {/* Left Column (60%): Monumental Typography + Primary Actions + Inline SKILL.md */}
+                {/* Left Column (~46%): Editorial Value Proposition */}
                 <div className="fw-hero-left">
-                  <div className="fw-hero-status">
-                    <span className="fw-status-dot" data-live={liveAvailable} aria-hidden="true" />
-                    <span>
-                      SOLANA PLAYBOOKS FOR AI AGENTS ·{" "}
-                      {liveAvailable ? "COINGECKO PRO LIVE" : "COINGECKO PRO RECORDED"}
+                  <div className="mako-hero-status">
+                    <span
+                      className="mako-status-dot"
+                      data-live={liveAvailable}
+                      aria-hidden="true"
+                    />
+                    <span>Solana intelligence for AI agents</span>
+                    <span className="mako-status-sep" aria-hidden="true" />
+                    <span className="mako-status-source">
+                      {liveAvailable ? "CoinGecko Pro Live" : "Recorded Pro"}
                     </span>
                   </div>
 
-                  <h1>
-                    <span className="fw-hero-line-xl">INTELLIGENCE</span>
-                    <span className="fw-selected">
-                      BEFORE<i aria-hidden="true" />
-                    </span>
-                    <span className="fw-hero-line-lg">EXECUTION.</span>
+                  <h1 className="mako-hero-title">
+                    Intelligence
+                    <br />
+                    before <span className="mako-hero-accent">execution.</span>
                   </h1>
 
-                  <p className="fw-hero-subtitle">
-                    Give your AI assistant {playbooks.length} Solana Playbooks to scout new pools,
-                    research tokens, sanity-check prices, and spot risks before you sign.
+                  <p className="mako-hero-subtitle">
+                    Equip your AI agents with live market intelligence, token research, and
+                    deterministic risk analysis before they execute on Solana.
                   </p>
 
-                  <div className="fw-actions">
+                  <div className="mako-hero-actions">
                     <button
                       type="button"
-                      className="fw-pill fw-primary"
+                      className="mako-btn-primary"
                       onClick={openWorkbenchDefault}
                     >
-                      Open Workbench <PixelIcon name="upRight" size={18} />
+                      Open Workbench <PixelIcon name="upRight" size={16} />
                     </button>
-                    <a className="fw-pill fw-secondary" href="#playbooks">
-                      {playbooks.length} Playbooks <PixelIcon name="arrow" size={16} />
+                    <a className="mako-btn-secondary" href="#playbooks-inline">
+                      Explore Playbooks <PixelIcon name="arrow" size={15} />
                     </a>
                   </div>
 
-                  <div className="fw-hero-skill-bar" aria-label="Quick agent setup command">
-                    <PixelIcon name="terminal" size={16} className="fw-skill-icon" />
-                    <code>{setupPrompt}</code>
+                  <div className="mako-hero-skill-row" aria-label="Quick agent setup command">
+                    <span className="mako-skill-label">AGENT SKILL</span>
+                    <code>{displaySkillPrompt}</code>
                     <CopyButton
                       text={setupPrompt}
                       ariaLabel="Copy Mako setup prompt"
                       size="sm"
+                      className="mako-skill-copy"
                     />
                   </div>
                 </div>
 
-                {/* Right Column (40%): Floating Tactile Dark "Silver Gate" Live Telemetry Card */}
-                <aside
-                  className="fw-gate-card"
-                  data-mode={activeHero.mode}
-                  aria-label="Live Mako playbook preview"
-                >
-                  <div className="fw-gate-plate" data-mode={activeHero.mode}>
-                    <div className="fw-gate-plate-top">
-                      <span className="fw-gate-rev">MAKO PLAYBOOK · PRE-TRADE CHECK</span>
-                      <span className="fw-gate-badge" data-verdict={activeHero.verdictBadge}>
-                        <PixelIcon
-                          name={
-                            activeHero.verdictBadge === "BLOCK"
-                              ? "warning"
-                              : activeHero.verdictBadge === "ALLOW"
-                                ? "check"
-                                : "zap"
-                          }
-                          size={12}
-                        />
-                        {activeHero.verdictBadge}
-                      </span>
-                    </div>
-                    <p className="fw-gate-plate-title">{activeHero.plateTitle}</p>
-                    <span className="fw-gate-plate-handle" aria-hidden="true" />
-                  </div>
-
-                  <div className="fw-gate-body">
-                    <div
-                      className="fw-gate-switcher"
-                      role="group"
-                      aria-label="Switch live telemetry scenario"
-                    >
-                      {HERO_SCENARIOS.map((item) => (
-                        <button
-                          key={item.mode}
-                          type="button"
-                          aria-pressed={heroMode === item.mode}
-                          onClick={() => setHeroMode(item.mode)}
-                        >
-                          {item.pillLabel}
-                        </button>
-                      ))}
-                    </div>
-
-                    <div className="fw-gate-spend">
-                      <div className="fw-gate-spend-head">
-                        <span>Spend Cap</span>
-                        <strong className="fw-tabular">{activeHero.spendDisplay}</strong>
-                      </div>
-                      <div className="fw-gate-track" aria-hidden="true">
-                        <div
-                          className="fw-gate-fill"
-                          style={{ width: `${Math.max(12, activeHero.spendPct * 12)}%` }}
-                        />
-                      </div>
-                    </div>
-
-                    <dl className="fw-gate-metrics" aria-live="polite">
-                      {activeHero.metrics.map((metric) => (
-                        <div key={metric.label}>
-                          <dt>{metric.label}</dt>
-                          <dd className="fw-tabular" data-tone={metric.tone}>
-                            {metric.value}
-                          </dd>
-                        </div>
-                      ))}
-                    </dl>
-
-                    <div className="fw-gate-attest">
-                      <span className="fw-gate-attest-pill">
-                        <PixelIcon name="lock" size={13} />
-                        Ed25519 Signed
-                      </span>
-                      <span className="fw-gate-ref">{activeHero.decisionRef}</span>
-                    </div>
-
-                    <div className="fw-gate-actions">
-                      <button
-                        type="button"
-                        className="fw-gate-btn fw-gate-btn-primary"
-                        onClick={() => onOpenWorkbench("firewall", activeHero.scenarioId)}
-                      >
-                        Inspect in Workbench <PixelIcon name="upRight" size={14} />
-                      </button>
-                      <button
-                        type="button"
-                        className="fw-gate-btn fw-gate-btn-ghost"
-                        onClick={() => onOpenWorkbench("verify")}
-                      >
-                        <PixelIcon name="shield" size={14} /> Verify Receipt
-                      </button>
-                    </div>
-                  </div>
-                </aside>
+                {/* Right Column (~54%): Analytical Pre-Trade Instrument */}
+                <HeroIntelligenceInstrument onOpenWorkbench={onOpenWorkbench} />
               </div>
             </section>
+
+            {/* Integrated Statistics Strip inside the same 1260px container */}
+            <dl className="fw-index" aria-label="Mako in numbers">
+              <div className="mako-stat-cell">
+                <dt className="mako-stat-meta">
+                  <span className="mako-stat-label">Native playbooks</span>
+                  <span className="mako-stat-sub">MCP + REST</span>
+                </dt>
+                <dd className="mako-stat-value fw-tabular">{playbooks.length}</dd>
+              </div>
+              <div className="mako-stat-cell">
+                <dt className="mako-stat-meta">
+                  <span className="mako-stat-label">Verified data sources</span>
+                  <span className="mako-stat-sub">CoinGecko · Jupiter · Solana · Squads</span>
+                </dt>
+                <dd className="mako-stat-value fw-tabular">4</dd>
+              </div>
+              <div className="mako-stat-cell">
+                <dt className="mako-stat-meta">
+                  <span className="mako-stat-label">Deterministic rules</span>
+                  <span className="mako-stat-sub">Hard block &amp; escalate</span>
+                </dt>
+                <dd className="mako-stat-value fw-tabular">14</dd>
+              </div>
+              <div className="mako-stat-cell">
+                <dt className="mako-stat-meta">
+                  <span className="mako-stat-label">Zero-key recorded replay</span>
+                  <span className="mako-stat-sub">No wallet required</span>
+                </dt>
+                <dd className="mako-stat-value mako-stat-accent">Free</dd>
+              </div>
+            </dl>
+
+            {/* Restrained Data Source Strip aligned to the same 1260px grid */}
+            <aside className="mako-source-ribbon" id="why-sources" aria-label="Data and integrations">
+              <span className="mako-mono-label">EVIDENCE SOURCES</span>
+              <div className="mako-source-items">
+                <a
+                  href="https://www.coingecko.com/en/api/"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="mako-source-link"
+                >
+                  CoinGecko Pro API
+                </a>
+                <span className="mako-source-dot" aria-hidden="true" />
+                <span>Jupiter Swap V2</span>
+                <span className="mako-source-dot" aria-hidden="true" />
+                <span>Solana RPC</span>
+                <span className="mako-source-dot" aria-hidden="true" />
+                <span>Squads v4 Devnet</span>
+              </div>
+              <span className="mako-source-tag">READ-ONLY · NON-CUSTODIAL</span>
+            </aside>
           </main>
         </div>
       </div>
 
-      {/* Main Swiss Editorial Body */}
-      <div className="fw-shell">
-        <dl className="fw-index" aria-label="Mako in numbers">
-          <div>
-            <dt>Native Playbooks</dt>
-            <dd className="fw-tabular">{playbooks.length}</dd>
-          </div>
-          <div>
-            <dt>Live Sources</dt>
-            <dd className="fw-tabular">4</dd>
-          </div>
-          <div>
-            <dt>Policy Rules</dt>
-            <dd className="fw-tabular">14</dd>
-          </div>
-          <div>
-            <dt>Zero-Key Replay</dt>
-            <dd>Free</dd>
-          </div>
-        </dl>
+      {/* =================================================================
+          SECTION 01 — HOW IT WORKS (SINGLE INTERACTIVE INVESTIGATION)
+         ================================================================= */}
+      <HowItWorksSection onOpenWorkbench={onOpenWorkbench} />
 
-        <aside className="fw-providers" id="why-sources" aria-label="Data and integrations">
-          <div className="fw-providers-list">
-            <span className="fw-mono">Data &amp; integrations</span>
-            <a
-              href="https://www.coingecko.com/en/api/"
-              target="_blank"
-              rel="noreferrer"
-            >
-              CoinGecko
-            </a>
-            <span>Jupiter</span>
-            <span>Solana</span>
-            <span>Squads</span>
-          </div>
-          <div className="fw-barcode" aria-hidden="true">
-            <div className="fw-barcode-bars" />
-            <span className="fw-barcode-code">MAKO-SOL-V3</span>
-          </div>
-        </aside>
-
-        {/* Section (01): Same Ticker. Different Token. */}
-        <HowItWorksSection
-          playbookCount={playbooks.length}
-          onJumpToPlaybooks={() => {
-            document
-              .getElementById("playbooks-inline")
-              ?.scrollIntoView({ behavior: "smooth", block: "start" });
-          }}
-        />
-
-        {/* Section (02): 10 Agent Playbooks (inline interactive grid) */}
-        <section className="fw-section fw-playbooks-section" id="playbooks-inline">
-          <div className="fw-section-head">
-            <div>
-              <p className="fw-kicker">(02) / Native MCP Playbooks</p>
-              <h2>
-                {playbooks.length} agent <em>playbooks.</em>
-              </h2>
-              <p className="fw-note">
-                Every check runs deterministically over MCP with sourced CoinGecko Pro, Jupiter, and
-                Solana RPC evidence. Filter by workflow or open the step-by-step Replay Lab.
+      {/* =================================================================
+          SECTION 02 — NATIVE MCP PLAYBOOKS (WORKFLOWS + DIRECTORY)
+         ================================================================= */}
+      <section className="mako-section mako-section-tinted" id="playbooks-inline">
+        <div className="mako-container">
+          <div className="mako-section-header">
+            <div className="mako-section-heading">
+              <p className="mako-kicker">
+                <span className="fw-tabular">02</span>
+                <span>Capabilities</span>
               </p>
+              <h2 className="mako-h2">
+                {playbooks.length} specialized playbooks across{" "}
+                <span className="mako-text-accent">5 agent workflows.</span>
+              </h2>
             </div>
-            <a className="fw-pill fw-primary fw-lab-jump" href="#playbooks">
-              <PixelIcon name="play" size={16} /> Open Replay Lab
-            </a>
+            <div className="mako-section-lead-col">
+              <p className="mako-section-lead">
+                Every playbook runs over MCP or REST with cited provider observations and zero
+                signing authority. Select a workflow below or search the full directory.
+              </p>
+              <a className="mako-inline-link" href="#playbooks">
+                <PixelIcon name="play" size={14} /> Open step-by-step Replay Lab
+              </a>
+            </div>
           </div>
 
-          <div className="fw-pb-controls">
-            <div className="fw-pb-cats" role="group" aria-label="Filter playbooks by category">
-              {categoryList.map((category) => {
-                const count =
-                  category === "All"
-                    ? playbooks.length
-                    : playbooks.filter((item) => item.category === category).length;
-                return (
-                  <button
-                    key={category}
-                    type="button"
-                    aria-pressed={selectedCategory === category}
-                    onClick={() => setSelectedCategory(category)}
-                  >
-                    <span>{category}</span>
-                    <span className="fw-pb-count fw-tabular">{count}</span>
-                  </button>
-                );
-              })}
+          {/* Tier 1: 5 Curated Workflow Pillars */}
+          <div className="mako-workflow-grid" role="group" aria-label="Filter playbooks by workflow">
+            {WORKFLOW_PILLARS.map((pillar) => {
+              const count = playbooks.filter((item) => item.category === pillar.category).length;
+              const isSelected = selectedCategory === pillar.category;
+              return (
+                <button
+                  key={pillar.category}
+                  type="button"
+                  className="mako-workflow-card"
+                  aria-pressed={isSelected}
+                  onClick={() =>
+                    setSelectedCategory((prev) =>
+                      prev === pillar.category ? "All" : pillar.category,
+                    )
+                  }
+                >
+                  <div className="mako-workflow-top">
+                    <span className="mako-workflow-icon" aria-hidden="true">
+                      <PixelIcon name={pillar.icon} size={16} />
+                    </span>
+                    <span className="mako-workflow-count fw-tabular">{count}</span>
+                  </div>
+                  <strong className="mako-workflow-title">{pillar.category}</strong>
+                  <span className="mako-workflow-goal">{pillar.goal}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Tier 2: Compact Directory Status + Search Bar (Workflow cards above act as primary filter) */}
+          <div className="mako-dir-toolbar">
+            <div className="mako-dir-status" aria-live="polite">
+              <span className="mako-mono-label fw-tabular">
+                SHOWING {filteredPlaybooks.length} OF {playbooks.length} PLAYBOOKS
+              </span>
+              {selectedCategory !== "All" && (
+                <button
+                  type="button"
+                  className="mako-reset-filter-btn"
+                  onClick={() => setSelectedCategory("All")}
+                >
+                  {selectedCategory} <PixelIcon name="close" size={11} />
+                </button>
+              )}
             </div>
 
-            <label className="fw-pb-search">
-              <PixelIcon name="search" size={16} />
+            <label className="mako-dir-search">
+              <PixelIcon name="search" size={15} />
               <input
                 type="search"
                 value={playbookQuery}
@@ -484,172 +432,281 @@ export function LandingPage({
             </label>
           </div>
 
+          {/* Compact Scannable Playbook Directory */}
           {filteredPlaybooks.length === 0 ? (
-            <div className="fw-pb-empty" role="status">
-              <p>No playbooks match &ldquo;{playbookQuery}&rdquo; in {selectedCategory}.</p>
+            <div className="mako-dir-empty" role="status">
+              <p>
+                No playbooks match &ldquo;{playbookQuery}&rdquo; in {selectedCategory}.
+              </p>
               <button
                 type="button"
-                className="fw-pill fw-secondary"
+                className="mako-btn-secondary"
                 onClick={() => {
                   setPlaybookQuery("");
                   setSelectedCategory("All");
                 }}
               >
-                Clear filters
+                Reset filters
               </button>
             </div>
           ) : (
-            <div className="fw-pb-grid">
-              {filteredPlaybooks.map((item, idx) => (
-                <article key={item.id} className="fw-pb-card">
-                  <div className="fw-pb-card-top">
-                    <span className="fw-pb-idx fw-tabular">
-                      {String(idx + 1).padStart(2, "0")}
-                    </span>
-                    <span className="fw-pb-cat">{item.category}</span>
-                    <span className="fw-pb-icon" aria-hidden="true">
-                      <PixelIcon name={iconForPlaybook(item)} size={18} />
-                    </span>
-                  </div>
-
-                  <h3>{item.name}</h3>
-                  <code className="fw-pb-tool">{item.toolName}</code>
-                  <p className="fw-pb-question">{item.question}</p>
-                  <p className="fw-pb-summary">{item.summary}</p>
-
-                  <div className="fw-pb-sources" aria-label="Data sources">
-                    {item.sources.map((src) => (
-                      <span key={src} className="fw-pb-source-chip">
-                        {src}
+            <div className="mako-pb-directory">
+              {filteredPlaybooks.map((item) => (
+                <article key={item.id} className="mako-pb-module">
+                  <div className="mako-pb-head">
+                    <div className="mako-pb-title-group">
+                      <span className="mako-pb-icon-box" aria-hidden="true">
+                        <PixelIcon name={iconForPlaybook(item)} size={16} />
                       </span>
-                    ))}
-                    <span className="fw-pb-cost-chip">{item.cost}</span>
+                      <div>
+                        <h3 className="mako-pb-name">{item.name}</h3>
+                        <span className="mako-pb-cat-label">{item.category}</span>
+                      </div>
+                    </div>
+                    <code className="mako-pb-tool-tag">{item.toolName}</code>
                   </div>
 
-                  <div className="fw-pb-card-actions">
-                    <button
-                      type="button"
-                      className="fw-pb-try"
-                      onClick={() => onOpenWorkbench(item.workbenchTab)}
-                    >
-                      Try in Workbench <PixelIcon name="upRight" size={14} />
-                    </button>
-                    <CopyButton
-                      text={item.samplePrompt}
-                      label="Copy prompt"
-                      size="sm"
-                      className="fw-pb-copy"
-                    />
+                  <p className="mako-pb-benefit">{item.question}</p>
+
+                  <details className="mako-pb-details">
+                    <summary>Inspect technical scope &amp; sample prompt</summary>
+                    <p className="mako-pb-summary">{item.summary}</p>
+                    <p className="mako-pb-sample">
+                      <span className="mako-mono-label">PROMPT</span>
+                      <span>{item.samplePrompt}</span>
+                    </p>
+                  </details>
+
+                  <div className="mako-pb-foot">
+                    <div className="mako-pb-sources" aria-label="Data sources">
+                      {item.sources.map((src) => (
+                        <span key={src} className="mako-pb-src-chip">
+                          {src}
+                        </span>
+                      ))}
+                      <span className="mako-pb-free-chip">{item.cost}</span>
+                    </div>
+
+                    <div className="mako-pb-actions">
+                      <CopyButton
+                        text={item.samplePrompt}
+                        label="Copy prompt"
+                        size="sm"
+                        className="mako-pb-copy-btn"
+                      />
+                      <button
+                        type="button"
+                        className="mako-pb-open-btn"
+                        onClick={() => onOpenWorkbench(item.workbenchTab)}
+                      >
+                        Workbench <PixelIcon name="upRight" size={13} />
+                      </button>
+                    </div>
                   </div>
                 </article>
               ))}
             </div>
           )}
-        </section>
+        </div>
+      </section>
 
-        {/* Section (03): Explore the Evidence (4 Recorded Proof Rows) */}
-        <section className="fw-section" id="agent-firewall">
-          <p className="fw-kicker">(03) / Recorded examples</p>
-          <h2>
-            Explore the <em>evidence.</em>
-          </h2>
-          <p className="fw-note">
-            Open any recorded scenario in the Workbench to inspect the exact policy rules,
-            CoinGecko Pro observations, and cryptographic receipt behind each verdict.
-          </p>
-          <div className="fw-examples-list">
-            {EXAMPLES.map((example) => (
+      {/* =================================================================
+          SECTION 03 — RECORDED EVIDENCE (RESTRAINED & CREDIBLE)
+         ================================================================= */}
+      <section className="mako-section mako-section-paper" id="agent-firewall">
+        <div className="mako-container">
+          <div className="mako-section-header">
+            <div className="mako-section-heading">
+              <p className="mako-kicker">
+                <span className="fw-tabular">03</span>
+                <span>Recorded evidence</span>
+              </p>
+              <h2 className="mako-h2">
+                Verify every verdict against{" "}
+                <span className="mako-text-accent">real provider data.</span>
+              </h2>
+            </div>
+            <p className="mako-section-lead">
+              Open any recorded scenario in the Workbench to inspect the raw CoinGecko Pro and
+              Jupiter observations, evaluated rule trace, and Ed25519 receipt.
+            </p>
+          </div>
+
+          <div className="mako-ev-table" role="list" aria-label="Recorded verification scenarios">
+            {EVIDENCE_SCENARIOS.map((example) => (
               <button
                 key={example.id}
                 type="button"
-                className="fw-example"
+                role="listitem"
+                className="mako-ev-row"
                 onClick={() => onOpenWorkbench("firewall", example.id)}
               >
-                <strong>{example.title}</strong>
-                <span className="fw-example-detail">{example.detail}</span>
-                <span className="fw-verdict-pill" data-verdict={example.verdict}>
-                  <PixelIcon name={example.icon} size={13} />
+                <div className="mako-ev-main">
+                  <strong className="mako-ev-title">{example.title}</strong>
+                  <span className="mako-ev-prov">{example.provenance}</span>
+                </div>
+                <span className="mako-ev-detail">{example.detail}</span>
+                <span className="mako-verdict-pill" data-verdict={example.verdict}>
+                  <PixelIcon name={example.icon} size={12} />
                   {example.verdict}
                 </span>
-                <span className="fw-example-arrow" aria-hidden="true">
-                  <PixelIcon name="upRight" size={19} />
+                <span className="mako-ev-arrow" aria-hidden="true">
+                  <PixelIcon name="upRight" size={17} />
                 </span>
               </button>
             ))}
           </div>
-        </section>
-      </div>
 
-      {/* Pixel-Dithered Stepped Transition into Electric Cobalt Closing Band */}
-      <div className="fw-dither-bridge" aria-hidden="true" />
-
-      {/* Section (04): Connect Your Agent (Electric Cobalt #104FE2 Band + Monumental Anton Headline) */}
-      <section className="fw-guide" id="agent-guide">
-        <div className="fw-shell">
-          <p className="fw-kicker">(04) / Agent guide</p>
-          <h2>
-            Connect <em>your agent.</em>
-          </h2>
-          <p className="fw-note">
-            Paste one line into your assistant to access {playbooks.length} Solana Playbooks through
-            MCP. Mako never signs or submits a swap.
-          </p>
-
-          <div className="fw-cli-tabs" role="tablist" aria-label="Agent CLI quick setup">
-            {(Object.keys(cliCommands) as CliTabId[]).map((tabId) => (
-              <button
-                key={tabId}
-                type="button"
-                role="tab"
-                aria-selected={cliTab === tabId}
-                onClick={() => setCliTab(tabId)}
-              >
-                {cliCommands[tabId].label}
-              </button>
-            ))}
-          </div>
-
-          <div className="fw-copy">
-            <PixelIcon name="terminal" size={20} />
-            <code>{cliCommands[cliTab].command}</code>
-            <CopyButton
-              text={cliCommands[cliTab].command}
-              ariaLabel={`Copy ${cliCommands[cliTab].label} setup command`}
-              size="md"
-            />
-          </div>
-
-          <div className="fw-actions">
-            <button
-              type="button"
-              className="fw-pill fw-guide-cta"
-              onClick={() => onOpenWorkbench("connect")}
-            >
-              Connect an agent <PixelIcon name="arrow" size={16} />
-            </button>
-            <a className="fw-guide-link" href="/SKILL.md">
-              Read SKILL.md <PixelIcon name="upRight" size={16} />
-            </a>
+          {/* Epistemic Boundary & Honesty Note */}
+          <div className="mako-epistemic-bar" role="note" aria-label="Verification scope and boundaries">
+            <div className="mako-epistemic-item">
+              <span className="mako-mono-label">RECORDED VS LIVE</span>
+              <p>
+                Scenarios above replay committed CoinGecko Pro and Jupiter captures with zero API
+                keys; live evaluations query current market state inside the Workbench.
+              </p>
+            </div>
+            <div className="mako-epistemic-item">
+              <span className="mako-mono-label">POLICY PASS ≠ GUARANTEE</span>
+              <p>
+                An <strong>Allow</strong> verdict confirms configured risk thresholds were met at
+                evaluation time — not financial advice or a guarantee that a token cannot lose
+                value.
+              </p>
+            </div>
+            <div className="mako-epistemic-item">
+              <span className="mako-mono-label">ATTESTATION SCOPE</span>
+              <p>
+                Ed25519 receipts prove Mako&apos;s recorded decision payload and SHA-256 digest were
+                not altered after issuance — not independent proof of external market truth.
+              </p>
+            </div>
           </div>
         </div>
       </section>
 
-      <div className="fw-shell">
-        <footer className="fw-footer">
+      {/* =================================================================
+          SECTION 04 — AGENT INTEGRATION (COBALT + SIGNAL YELLOW)
+         ================================================================= */}
+      <section className="mako-guide-band" id="agent-guide">
+        <div className="mako-guide-grid-bg" aria-hidden="true" />
+        <div className="mako-container mako-guide-inner">
+          <div className="mako-guide-layout">
+            {/* Left Column: Narrative + 4-Step Integration + Non-Custodial Distinction */}
+            <div className="mako-guide-left">
+              <p className="mako-kicker mako-kicker-on-cobalt">
+                <span className="fw-tabular">04</span>
+                <span>Agent integration</span>
+              </p>
+
+              <h2 className="mako-guide-title">
+                Connect your agent
+                <br />
+                <span className="mako-guide-yellow">in one line.</span>
+              </h2>
+
+              <p className="mako-guide-lead">
+                Add {playbooks.length} read-only Solana intelligence playbooks over Streamable HTTP
+                MCP. Your assistant decides what to do; Mako supplies deterministic evidence before
+                execution.
+              </p>
+
+              <ol className="mako-steps-list">
+                {ONBOARDING_STEPS.map((step) => (
+                  <li key={step.num} className="mako-step-item">
+                    <span className="mako-step-num fw-tabular">{step.num}</span>
+                    <div>
+                      <strong>{step.title}</strong>
+                      <span>{step.detail}</span>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </div>
+
+            {/* Right Column: Interactive Setup Panel */}
+            <div className="mako-guide-panel">
+              <div className="mako-guide-panel-head">
+                <span className="mako-mono-label mako-label-on-cobalt">MCP QUICK SETUP</span>
+                <div className="mako-cli-tabs" role="tablist" aria-label="Supported AI assistants">
+                  {(Object.keys(cliCommands) as CliTabId[]).map((tabId) => (
+                    <button
+                      key={tabId}
+                      type="button"
+                      role="tab"
+                      className="mako-cli-tab"
+                      aria-selected={cliTab === tabId}
+                      onClick={() => setCliTab(tabId)}
+                    >
+                      {cliCommands[tabId].label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="mako-cli-box">
+                <PixelIcon name="terminal" size={18} className="mako-cli-icon" />
+                <code>{cliCommands[cliTab].displayCommand}</code>
+                <CopyButton
+                  text={cliCommands[cliTab].copyCommand}
+                  ariaLabel={`Copy ${cliCommands[cliTab].label} setup command`}
+                  size="md"
+                  className="mako-cli-copy"
+                />
+              </div>
+
+              <div className="mako-guide-cta-row">
+                <button
+                  type="button"
+                  className="mako-btn-yellow"
+                  onClick={() => onOpenWorkbench("connect")}
+                >
+                  Connect in Workbench <PixelIcon name="arrow" size={15} />
+                </button>
+                <a className="mako-guide-secondary-link" href="/SKILL.md">
+                  Read SKILL.md <PixelIcon name="upRight" size={14} />
+                </a>
+                <a className="mako-guide-secondary-link" href="#playbooks-inline">
+                  Browse Playbooks
+                </a>
+              </div>
+
+              {/* Explicit Distinction: Receipt Signing vs Transaction Signing */}
+              <div className="mako-custody-note">
+                <PixelIcon name="lock" size={15} className="mako-custody-icon" />
+                <p>
+                  <strong>Receipt signing ≠ transaction signing.</strong> Mako signs Ed25519
+                  decision receipts for audit integrity, but never holds wallet keys, signs Solana
+                  transactions, or broadcasts swaps.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* =================================================================
+          FOOTER (ALIGNED TO THE SAME 1260PX CONTAINER)
+         ================================================================= */}
+      <footer className="mako-footer-band">
+        <div className="mako-container mako-footer-inner">
           <MakoLogo compact />
-          <a
-            href="https://www.coingecko.com/en/api/"
-            target="_blank"
-            rel="noreferrer"
-            className="fw-footer-attribution"
-          >
-            Data provided by CoinGecko
+          <div className="mako-footer-links">
+            <a
+              href="https://www.coingecko.com/en/api/"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Data provided by CoinGecko
+            </a>
+            <a href="/SKILL.md">SKILL.md</a>
+            <a href="/llms.txt">llms.txt</a>
+          </div>
+          <a href="#top" className="mako-footer-top">
+            Back to top <PixelIcon name="upRight" size={14} />
           </a>
-          <a href="#top" className="fw-footer-top">
-            Back to top <PixelIcon name="upRight" size={15} />
-          </a>
-        </footer>
-      </div>
+        </div>
+      </footer>
     </div>
   );
 }
