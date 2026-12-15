@@ -1,16 +1,11 @@
 import { useState } from "react";
-import { PixelIcon } from "./PixelIcon";
+import { MakoArchMark } from "./MakoIcons";
 
-export function MakoLogo({ compact = false }: { compact?: boolean }) {
+export function MakoWordmark() {
   return (
-    <a className="fw-brand" href="#top" aria-label="Mako home">
-      <span className="fw-brand-mark" aria-hidden="true">
-        <PixelIcon name="shield" size={20} />
-      </span>
-      <span className="fw-brand-wordmark">
-        <span className="fw-brand-title">MAKO</span>
-        {!compact && <span className="fw-brand-sub">SOLANA PLAYBOOKS</span>}
-      </span>
+    <a className="ed-wordmark" href="#top" aria-label="Mako home">
+      <MakoArchMark size={20} />
+      <span>MAKO</span>
     </a>
   );
 }
@@ -20,32 +15,77 @@ export function LandingNav({ onOpenWorkbench }: { onOpenWorkbench: () => void })
 
   return (
     <header
-      className="fw-header"
+      className="ed-header"
       onKeyDown={(e) => {
         if (e.key === "Escape") setOpen(false);
       }}
     >
-      <MakoLogo />
-      <nav aria-label="Primary" id="fw-nav" data-open={open} onClick={() => setOpen(false)}>
-        <a href="#how-it-works">How it works</a>
-        <a href="#playbooks-inline">Playbooks</a>
-        <a href="#agent-firewall">Evidence</a>
-        <a href="#agent-guide">Agent guide</a>
-      </nav>
-      <div className="fw-header-actions">
-        <button type="button" className="fw-nav-cta" onClick={onOpenWorkbench}>
-          Open Workbench <PixelIcon name="upRight" size={14} />
-        </button>
-        <button
-          type="button"
-          className="fw-menu"
-          aria-expanded={open}
-          aria-controls="fw-nav"
-          aria-label="Navigation menu"
-          onClick={() => setOpen(!open)}
+      <div className="ed-container ed-header-inner">
+        {/* Left Nav Links — Clean Editorial Typography (No pill clutter) */}
+        <nav
+          className="ed-nav-left"
+          aria-label="Primary"
+          id="ed-primary-nav"
+          data-open={open}
+          onClick={() => setOpen(false)}
         >
-          <PixelIcon name={open ? "close" : "menu"} size={18} />
-        </button>
+          <a className="ed-nav-link" href="#how-it-works">
+            How it works
+          </a>
+          <a className="ed-nav-link" href="#playbooks-inline">
+            Playbooks
+          </a>
+          <a className="ed-nav-link" href="#agent-firewall">
+            Evidence
+          </a>
+          <a className="ed-nav-link ed-nav-mobile-only" href="#agent-guide">
+            Agent guide
+          </a>
+        </nav>
+
+        {/* Center Architectural Wordmark */}
+        <div className="ed-header-center">
+          <MakoWordmark />
+        </div>
+
+        {/* Right Nav Group — Single Authoritative Open Workbench Action */}
+        <div className="ed-nav-right">
+          <a className="ed-nav-link ed-nav-desktop-only" href="#agent-guide">
+            Agent guide
+          </a>
+          <button type="button" className="ed-nav-workbench" onClick={onOpenWorkbench}>
+            <span>Open Workbench</span>
+            <span className="ed-arrow-glyph" aria-hidden="true">
+              ↗
+            </span>
+          </button>
+          <button
+            type="button"
+            className="ed-menu-toggle"
+            aria-expanded={open}
+            aria-controls="ed-primary-nav"
+            aria-label="Toggle navigation menu"
+            onClick={() => setOpen(!open)}
+          >
+            <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+              {open ? (
+                <path
+                  d="M4.5 4.5L13.5 13.5M13.5 4.5L4.5 13.5"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                />
+              ) : (
+                <path
+                  d="M3 5.5H15M3 9H15M3 12.5H15"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                />
+              )}
+            </svg>
+          </button>
+        </div>
       </div>
     </header>
   );
