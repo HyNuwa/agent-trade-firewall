@@ -25,9 +25,9 @@ export function PlaybookLab({ playbooks }: { playbooks: PlaybookCatalogItem[] })
 
   return (
     <main className="mako-lab">
-      <nav aria-label="Agent Trade Firewall">
-        <a href="#" className="lab-wordmark" aria-label="Agent Trade Firewall home">
-          <PixelIcon name="shield" size={20} /> Firewall
+      <nav aria-label="Mako">
+        <a href="#" className="lab-wordmark" aria-label="Mako home">
+          <PixelIcon name="shield" size={20} /> Mako
         </a>
         <a href="#workbench" className="lab-pill">Open Workbench <PixelIcon name="upRight" /></a>
       </nav>

@@ -1,15 +1,15 @@
 import { useState } from "react";
 import { PixelIcon } from "./PixelIcon";
 
-export function FirewallLogo({ compact = false }: { compact?: boolean }) {
+export function MakoLogo({ compact = false }: { compact?: boolean }) {
   return (
-    <a className="fw-brand" href="#top" aria-label="Agent Trade Firewall home">
+    <a className="fw-brand" href="#top" aria-label="Mako home">
       <span className="fw-brand-mark" aria-hidden="true">
         <PixelIcon name="shield" size={20} />
       </span>
       <span className="fw-brand-wordmark">
-        <span className="fw-brand-title">FIREWALL</span>
-        {!compact && <span className="fw-brand-sub">AGENT TRADE</span>}
+        <span className="fw-brand-title">MAKO</span>
+        {!compact && <span className="fw-brand-sub">SOLANA PLAYBOOKS</span>}
       </span>
     </a>
   );
@@ -25,7 +25,7 @@ export function LandingNav({ onOpenWorkbench }: { onOpenWorkbench: () => void })
         if (e.key === "Escape") setOpen(false);
       }}
     >
-      <FirewallLogo />
+      <MakoLogo />
       <nav aria-label="Primary" id="fw-nav" data-open={open} onClick={() => setOpen(false)}>
         <a href="#how-it-works">How it works</a>
         <a href="#playbooks-inline">Playbooks</a>

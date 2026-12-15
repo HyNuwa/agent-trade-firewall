@@ -81,9 +81,9 @@ export function App() {
   const [view, setView] = useState<AppView>(initialRoute.view);
   useEffect(() => {
     const titles = {
-      landing: "Agent Trade Firewall — Pre-Signing Solana Guard for AI Agents",
-      workbench: "Workbench — Agent Trade Firewall",
-      playbooks: "Playbooks — Agent Trade Firewall",
+      landing: "Mako — Solana Playbooks for AI Agents",
+      workbench: "Workbench — Mako",
+      playbooks: "Playbooks — Mako",
     };
     document.title = titles[view];
   }, [view]);

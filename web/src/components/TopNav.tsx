@@ -66,7 +66,7 @@ export function TopNav({
               <ShieldCheck size={18} weight="regular" />
             </span>
             <span className="font-semibold text-[15px] tracking-tight text-[var(--text-primary)] whitespace-nowrap hidden sm:inline">
-              Agent Trade Firewall
+              Mako
             </span>
           </button>
         </div>

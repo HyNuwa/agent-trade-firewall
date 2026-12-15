@@ -3,7 +3,7 @@ import type { PlaybookCatalogItem, ScenarioId, WorkspaceTab } from "../types";
 import { CopyButton } from "./CopyButton";
 import { CoronalPixelCanvas, type CoronalMode } from "./CoronalPixelCanvas";
 import { HowItWorksSection } from "./HowItWorksSection";
-import { FirewallLogo, LandingNav } from "./LandingNav";
+import { LandingNav, MakoLogo } from "./LandingNav";
 import { PixelIcon, type PixelIconName } from "./PixelIcon";
 import "./mako-landing.css";
 
@@ -155,8 +155,8 @@ export function LandingPage({
   const [playbookQuery, setPlaybookQuery] = useState<string>("");
   const [cliTab, setCliTab] = useState<CliTabId>("claude");
 
-  const origin = typeof window !== "undefined" ? window.location.origin : "https://firewall.local";
-  const setupPrompt = `Set up Agent Trade Firewall using ${origin}/SKILL.md`;
+  const origin = typeof window !== "undefined" ? window.location.origin : "https://mako.local";
+  const setupPrompt = `Set up Mako using ${origin}/SKILL.md`;
 
   const cliCommands: Record<CliTabId, { label: string; command: string }> = {
     claude: {
@@ -169,7 +169,7 @@ export function LandingPage({
     },
     antigravity: {
       label: "Antigravity",
-      command: `Set up Agent Trade Firewall MCP from ${origin}/SKILL.md`,
+      command: `Set up Mako MCP from ${origin}/SKILL.md`,
     },
   };
 
@@ -216,7 +216,7 @@ export function LandingPage({
           <LandingNav onOpenWorkbench={openWorkbenchDefault} />
 
           <main>
-            <section className="fw-hero" aria-label="Agent Trade Firewall overview">
+            <section className="fw-hero" aria-label="Mako overview">
               {/* Swiss architectural registration marks & corner crosshairs */}
               <span className="fw-reg-mark fw-reg-tl" aria-hidden="true">
                 <span className="fw-crosshair">+</span>
@@ -239,8 +239,8 @@ export function LandingPage({
                   <div className="fw-hero-status">
                     <span className="fw-status-dot" data-live={liveAvailable} aria-hidden="true" />
                     <span>
-                      SOLANA PRE-SIGNING FIREWALL ·{" "}
-                      {liveAvailable ? "COINGECKO PRO LIVE" : "RECORDED PROOF READY"}
+                      SOLANA PLAYBOOKS FOR AI AGENTS ·{" "}
+                      {liveAvailable ? "COINGECKO PRO LIVE" : "COINGECKO PRO RECORDED"}
                     </span>
                   </div>
 
@@ -253,8 +253,8 @@ export function LandingPage({
                   </h1>
 
                   <p className="fw-hero-subtitle">
-                    Deterministic pre-signing verification for Solana AI agents—backed by CoinGecko
-                    Pro and Jupiter.
+                    Give your AI assistant {playbooks.length} Solana Playbooks to scout new pools,
+                    research tokens, sanity-check prices, and spot risks before you sign.
                   </p>
 
                   <div className="fw-actions">
@@ -275,7 +275,7 @@ export function LandingPage({
                     <code>{setupPrompt}</code>
                     <CopyButton
                       text={setupPrompt}
-                      ariaLabel="Copy Agent Trade Firewall setup prompt"
+                      ariaLabel="Copy Mako setup prompt"
                       size="sm"
                     />
                   </div>
@@ -285,11 +285,11 @@ export function LandingPage({
                 <aside
                   className="fw-gate-card"
                   data-mode={activeHero.mode}
-                  aria-label="Live firewall telemetry preview"
+                  aria-label="Live Mako playbook preview"
                 >
                   <div className="fw-gate-plate" data-mode={activeHero.mode}>
                     <div className="fw-gate-plate-top">
-                      <span className="fw-gate-rev">POLICY · provider-demo-v3</span>
+                      <span className="fw-gate-rev">MAKO PLAYBOOK · PRE-TRADE CHECK</span>
                       <span className="fw-gate-badge" data-verdict={activeHero.verdictBadge}>
                         <PixelIcon
                           name={
@@ -384,7 +384,7 @@ export function LandingPage({
 
       {/* Main Swiss Editorial Body */}
       <div className="fw-shell">
-        <dl className="fw-index" aria-label="Agent Trade Firewall in numbers">
+        <dl className="fw-index" aria-label="Mako in numbers">
           <div>
             <dt>Native Playbooks</dt>
             <dd className="fw-tabular">{playbooks.length}</dd>
@@ -419,7 +419,7 @@ export function LandingPage({
           </div>
           <div className="fw-barcode" aria-hidden="true">
             <div className="fw-barcode-bars" />
-            <span className="fw-barcode-code">ATF-SOL-V3</span>
+            <span className="fw-barcode-code">MAKO-SOL-V3</span>
           </div>
         </aside>
 
@@ -591,8 +591,8 @@ export function LandingPage({
             Connect <em>your agent.</em>
           </h2>
           <p className="fw-note">
-            Paste one line into your assistant to access {playbooks.length} native verification
-            tools through MCP. Agent Trade Firewall never signs or submits a swap.
+            Paste one line into your assistant to access {playbooks.length} Solana Playbooks through
+            MCP. Mako never signs or submits a swap.
           </p>
 
           <div className="fw-cli-tabs" role="tablist" aria-label="Agent CLI quick setup">
@@ -636,7 +636,7 @@ export function LandingPage({
 
       <div className="fw-shell">
         <footer className="fw-footer">
-          <FirewallLogo compact />
+          <MakoLogo compact />
           <a
             href="https://www.coingecko.com/en/api/"
             target="_blank"
