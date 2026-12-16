@@ -27,5 +27,10 @@
     "@solana/web3.js": "1.99.0",
     "@sqds/multisig": "2.1.4",
     "zod": "3.25.76"
+  },
+  "overrides": {
+    "rpc-websockets": {
+      "uuid": "^11.1.0"
+    }
   }
 }
