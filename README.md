@@ -15,9 +15,7 @@ Built for the **Long Tail: CoinGecko API Hackathon on Solana (AI Agents track)**
 
 </div>
 
-<p align="center">
-  <img src="docs/screenshots/00-landing-hero-verified.png" alt="Mako landing page showing a blocked counterfeit BONK swap with an Ed25519 verified receipt" width="100%" />
-</p>
+https://github.com/user-attachments/assets/78cf7eba-04e0-4ce3-b023-dc65c9ebcabc
 
 ---
 
@@ -67,6 +65,12 @@ Try Mako immediately with zero API keys or wallets required (recorded CoinGecko 
 ---
 
 ## Product Tour
+
+### Live Verification & Ed25519 Receipt
+
+<p align="center">
+  <img src="docs/screenshots/00-landing-hero-verified.png" alt="Mako landing page showing a blocked counterfeit BONK swap with an Ed25519 verified receipt" width="100%" />
+</p>
 
 ### Pre-Trade & Token Forensics
 
