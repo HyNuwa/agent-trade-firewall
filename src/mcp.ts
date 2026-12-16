@@ -1,6 +1,8 @@
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { CallToolRequestSchema, ErrorCode, ListToolsRequestSchema, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import { createGuard } from "./agent-guard.ts";
+import { createAttestationSigner, type AttestationSigner } from "./receipt.ts";
 import { coinGeckoAttribution } from "./coingecko.ts";
 import { createOfflineEvaluator, type Decision } from "./evaluate.ts";
 import { gatherEvidence, type EvidenceClients } from "./gather-evidence.ts";
@@ -181,7 +183,9 @@ function buildPlaybookRuntime(options: LoadedReplayBundle | GatherOptions): Play
 }
 
 type GatherOptions = { policy: ApprovedPolicy } & (
-  | { mode: "live"; clients: EvidenceClients; review?: ReviewWriter; startRecording?: () => { clients: EvidenceClients; save: (evaluatedAt: string) => void } }
+  | { mode: "live"; clients: EvidenceClients; review?: ReviewWriter;
+      guard?: { endpoint: string; fetch?: typeof globalThis.fetch; signer?: AttestationSigner };
+      startRecording?: () => { clients: EvidenceClients; save: (evaluatedAt: string) => void } }
   | { mode: "recorded"; replayClients: () => EvidenceClients }
 );
 
@@ -215,6 +219,18 @@ export function createFirewallMcpServer(options: LoadedReplayBundle | GatherOpti
     { capabilities: { tools: {} } },
   );
 
+  const guard = "mode" in options && options.mode === "live" && options.guard ? createGuard({
+    endpoint: options.guard.endpoint, fetch: options.guard.fetch ?? globalThis.fetch,
+    clock: options.clients.clock, signer: options.guard.signer ?? createAttestationSigner(),
+    swapSchema: evaluateInputJsonSchema,
+    evaluate: async intent => {
+      // Guard checks must never invoke a recording writer or Squads handoff.
+      const decision = await evaluateTrade({ mode: "live", clients: options.clients, policy: options.policy }, intent);
+      if ("error" in decision) throw Error("Invalid swap.");
+      evaluateOutputSchema.parse(decision);
+      return decision;
+    },
+  }) : undefined;
   const extraPlaybooks = additionalPlaybooksForMode(mode);
   const extraPlaybooksByName = new Map(extraPlaybooks.map((entry) => [entry.toolName, entry]));
 
@@ -256,6 +272,7 @@ export function createFirewallMcpServer(options: LoadedReplayBundle | GatherOpti
           },
         };
       }),
+      ...(guard?.tools ?? []),
     ],
   }));
 
@@ -279,6 +296,9 @@ export function createFirewallMcpServer(options: LoadedReplayBundle | GatherOpti
       }
     }
 
+    if (guard?.tools.some(tool => tool.name === request.params.name)) {
+      return guard.call(request.params.name, request.params.arguments);
+    }
     const playbook = extraPlaybooksByName.get(request.params.name);
     if (!playbook) {
       throw new McpError(ErrorCode.MethodNotFound, `Unknown tool: ${request.params.name}`);

@@ -717,6 +717,41 @@ test("Playbooks 8, 9, 10 (compile_policy, verify_receipt, list_playbooks): run p
   assert.equal(filtered.data.filteredCount, 2);
 });
 
+test("S3 D-GATE: live MCP guard follows the swap policy without invoking the review writer", async () => {
+  const clock = () => new Date(FIXED_NOW);
+  const fetch = createPlaybookFakeFetch();
+  let writes = 0;
+  const server = createFirewallMcpServer({
+    mode: "live", policy: demoPolicy,
+    guard: { endpoint: "https://rpc.example.test", fetch },
+    review: async () => { writes++; throw Error("unexpected write"); },
+    clients: {
+      mode: "live", clock,
+      coinGecko: createCoinGeckoClient({ mode: "live", fetch, clock, env: { API_COINGECKO: FAKE_CG_KEY } }),
+    },
+  });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "guard-test", version: "1" });
+  await server.connect(serverTransport);
+  await client.connect(clientTransport);
+  try {
+    const { tools } = await client.listTools();
+    assert.ok(tools.some(t => t.name === "agent_guard" && t.annotations?.readOnlyHint));
+    const input = demoScenario("healthy").intent;
+    const result = await client.callTool({ name: "agent_guard", arguments: { action: "swap", input } });
+    const report = result.structuredContent as { verdict: string; evidence: { decision: { verdict: string } } };
+    assert.equal(report.evidence.decision.verdict, "escalate");
+    assert.equal(report.verdict, "review");
+    const bad = await client.callTool({ name: "agent_guard",
+      arguments: { action: "swap", input, policy: { override: "allow" } } });
+    assert.equal(bad.isError, true);
+    assert.equal(writes, 0);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
+
 test("MCP server (src/mcp.ts): exposes all 10 Playbooks in live mode and offline-safe Playbooks in replay mode without breaking evaluate", async () => {
   const clock = () => new Date(FIXED_NOW);
   const fakeFetch = createPlaybookFakeFetch();

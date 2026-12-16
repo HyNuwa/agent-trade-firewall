@@ -6,6 +6,10 @@ Built for the Long Tail: CoinGecko API Hackathon on Solana (AI Agents track).
 
 > **Current status: interactive Web App, recorded provider demo, and live CoinGecko Pro + Jupiter checks.** Run `npm run ui` for the browser console (Firewall & Prompt Injection Arena, Plain-English Policy Studio, Live Solana Pool Scout, Zero-Trust SHA-256 + Ed25519 Receipt Verifier, and Agent Connect Hub), or run `npm run demo` for the zero-key CLI replay. Both share the exact same deterministic evaluator (`src/evaluate.ts`) as the stdio MCP server, Streamable HTTP `/mcp` endpoint, and Solana Agent Kit plugin. Neither path signs or broadcasts a swap. Live MCP can optionally write a [memo-only Squads review draft on devnet](#write-a-squads-devnet-review-draft).
 
+## Mako Agent Guard (optional)
+
+Enable [four live-only MCP checks](docs/agent-guard.md) with `MAKO_GUARD=1` and an operator-approved HTTPS `SOLANA_RPC_URL`. They do not sign or broadcast. Replay works without them.
+
 ## Interactive Web App & Screenshots
 
 Launch the Web UI locally (works out of the box with recorded CoinGecko Pro evidence and zero keys; automatically enables live CoinGecko Pro + Jupiter evaluations and live Pool Scout when `API_COINGECKO` is set in `.env` or your environment):

@@ -5,6 +5,7 @@ import { createCoinGeckoPricingClient } from "./coingecko-pricing.ts";
 import { createCoinGeckoClient } from "./coingecko.ts";
 import { buildPath, createJupiterClient, jupiterBaseUrl } from "./jupiter.ts";
 import { createFirewallMcpServer } from "./mcp.ts";
+import { createAttestationSigner } from "./receipt.ts";
 import { createOfflinePolicyLifecycle } from "./policy.ts";
 import { createProviderRecorder, loadProviderRecording } from "./provider-recording.ts";
 import { defaultReplayFixturePath, loadReplayBundle } from "./replay.ts";
@@ -76,6 +77,13 @@ function createServer(argv: readonly string[]) {
       } : undefined;
       return createFirewallMcpServer({
         mode: "live", policy,
+        guard: process.env.MAKO_GUARD === "1" && process.env.SOLANA_RPC_URL?.trim() ? {
+          endpoint: process.env.SOLANA_RPC_URL.trim(),
+          signer: createAttestationSigner({
+            privateKeyPem: process.env.FIREWALL_ATTESTATION_PRIVATE_KEY_PEM?.trim() || undefined,
+            keyId: process.env.FIREWALL_ATTESTATION_KEY_ID?.trim() || undefined,
+          }),
+        } : undefined,
         clients: { coinGecko, clock, market: marketClients(), rpc },
         review: createDevnetReviewWriter(),
         startRecording: recordPath ? () => {

@@ -12,6 +12,7 @@ import {
   unindexedDemoPolicy,
   type DemoCase,
 } from "./demo-evidence.ts";
+import { createGuard } from "./agent-guard.ts";
 import { createOfflineEvaluator, type Decision, type TradeIntent } from "./evaluate.ts";
 import { gatherEvidence, type EvidenceClients } from "./gather-evidence.ts";
 import { createJupiterClient } from "./jupiter.ts";
@@ -462,7 +463,16 @@ function resolveAttestationSigner(
   return createAttestationSigner();
 }
 
-function renderSkillMarkdown(origin: string, attestationKeyId: string): string {
+const guardGuide = [
+  "## Optional Mako Agent Guard (live MCP only)",
+  "Use tools/list to check availability. wallet_health inspects accounts, not permission to spend.",
+  "transfer_preflight checks a proposed transfer. transaction_preflight simulates an unsigned transaction.",
+  "agent_guard accepts { action, input }. Use only advertised actions. Never send private keys or signed transactions.",
+  "Guard receipts attest to a report, not authorization to sign. Stop on errors, review or deny.",
+  "",
+];
+
+function renderSkillMarkdown(origin: string, attestationKeyId: string, guardEnabled: boolean): string {
   const catalogRows = PLAYBOOK_CATALOG.map(
     (pb) =>
       `| \`${pb.id}\` | \`${pb.toolName}\` | ${pb.category} | ${pb.question} | ${pb.sources.join(", ")} | ${pb.cost} |`,
@@ -479,6 +489,7 @@ function renderSkillMarkdown(origin: string, attestationKeyId: string): string {
     "Agent Trade Firewall is a **non-custodial, read-only pre-signing policy gate and Solana intelligence MCP server**.",
     "It separates untrusted agent proposals (`TradeIntent`) from operator-approved enforcement (`ApprovedPolicy`), verifies canonical token identity, authorities, holder concentration, exit liquidity, and Jupiter Swap V2 unsigned instructions against CoinGecko Pro, and never holds private keys or signs transactions.",
     "",
+    ...(guardEnabled ? guardGuide : []),
     "## Quick Setup (Zero Local Dependencies)",
     "",
     `All 10 Playbooks are live over Streamable HTTP JSON-RPC 2.0 at \`${origin}/mcp\`:`,
@@ -593,7 +604,7 @@ function renderSkillMarkdown(origin: string, attestationKeyId: string): string {
   ].join("\n");
 }
 
-function renderLlmsTxt(origin: string, attestationKeyId: string): string {
+function renderLlmsTxt(origin: string, attestationKeyId: string, guardEnabled: boolean): string {
   const playbookLines = PLAYBOOK_CATALOG.map(
     (pb) => `- ${pb.id} (tool: ${pb.toolName} | ${pb.category} | ${pb.sources.join(", ")}): ${pb.summary}`,
   );
@@ -602,6 +613,7 @@ function renderLlmsTxt(origin: string, attestationKeyId: string): string {
     "# Agent Trade Firewall",
     "> Non-custodial, deterministic pre-signing Solana swap firewall and 10 read-only Agent Playbooks powered by CoinGecko Pro and Jupiter Swap V2.",
     "",
+    ...(guardEnabled ? guardGuide : []),
     "## Discovery & 1-Line MCP Setup",
     `- SKILL.md: ${origin}/SKILL.md`,
     `- Streamable HTTP MCP (read-only JSON-RPC 2.0): ${origin}/mcp`,
@@ -658,6 +670,11 @@ export function createWebApiHandler(deps: WebApiDependencies = {}): WebApiHandle
   const rateLimitWindowMs = deps.rateLimit?.windowMs ?? DEFAULT_RATE_LIMIT_WINDOW_MS;
   const checkRateLimit = createSlidingWindowLimiter(rateLimitMax, rateLimitWindowMs, clock);
   const signer = resolveAttestationSigner(deps, env);
+  const guard = env.MAKO_GUARD === "1" && env.SOLANA_RPC_URL?.trim() ? createGuard({
+    endpoint: env.SOLANA_RPC_URL.trim(), fetch: fetchFn, clock, signer, swapSchema: MCP_EVALUATE_INPUT_SCHEMA,
+    evaluate: env.API_COINGECKO?.trim()
+      ? async intent => (await evaluateLiveTrade(intent, demoPolicy)).decision : undefined,
+  }) : undefined;
   const redactSecrets = buildSecretRedactor(env);
   const recordingDirectory = deps.recordingDirectory;
   const defaultTakerPublicKey = resolveDefaultTakerPublicKey(env);
@@ -1061,6 +1078,7 @@ export function createWebApiHandler(deps: WebApiDependencies = {}): WebApiHandle
               },
             },
             ...extraPlaybookTools,
+            ...(guard?.tools ?? []),
           ],
         },
       });
@@ -1073,6 +1091,11 @@ export function createWebApiHandler(deps: WebApiDependencies = {}): WebApiHandle
           id,
           error: { code: -32602, message: "Invalid params: expected tool name." },
         });
+      }
+
+      if (guard?.tools.some(tool => tool.name === params.name)) {
+        const result = await guard.call(params.name, params.arguments);
+        return jsonResponse(200, { jsonrpc: "2.0", id, result });
       }
 
       if (params.name === "list_scenarios") {
@@ -1648,7 +1671,7 @@ export function createWebApiHandler(deps: WebApiDependencies = {}): WebApiHandle
         return textResponse(
           200,
           "text/markdown; charset=utf-8",
-          renderSkillMarkdown(origin, signer.keyId),
+          renderSkillMarkdown(origin, signer.keyId, Boolean(guard)),
         );
       }
 
@@ -1660,7 +1683,7 @@ export function createWebApiHandler(deps: WebApiDependencies = {}): WebApiHandle
         return textResponse(
           200,
           "text/plain; charset=utf-8",
-          renderLlmsTxt(origin, signer.keyId),
+          renderLlmsTxt(origin, signer.keyId, Boolean(guard)),
         );
       }
 
