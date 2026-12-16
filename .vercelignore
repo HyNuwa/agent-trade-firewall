@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+.vercel
+.agents/
+.atl/
+.claude/
+.codegraph/
+.playwright-mcp/
+assets/
+video/
+skills-lock.json
